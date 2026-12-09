@@ -1,0 +1,51 @@
+<% months = data.calendar.months(today) -%>
+<h1>Kalender</h1>
+<p class="meta"><a href="/kalender.ics">Kalender abonnieren (ICS)</a></p>
+<% if months.empty? -%>
+<p>Keine Termine.</p>
+<% else -%>
+<nav class="cal-months" aria-label="Monate">
+<% months.each do |month, _| -%>
+  <a href="#<%= month.strftime("%Y-%m") %>"><%= Website::MONTHS[month.month - 1] %><%= " #{month.year}" if month.year != today.year %></a>
+<% end -%>
+</nav>
+<% months.each do |month, entries| -%>
+<section class="cal-month" id="<%= month.strftime("%Y-%m") %>">
+  <h2><%= Website::MONTHS[month.month - 1] %> <%= month.year %></h2>
+  <ul class="cal-list">
+<% entries.each do |entry| -%>
+<%   record = data[entry.id] -%>
+    <li class="cal-entry">
+      <p class="cal-days"><%= h days_de(entry) %><% if (time = times_de(entry.start, entry.end)) %> · <%= h time %><% end %></p>
+      <h3><% if record && record["url"] %><a href="<%= record["url"] %>"><%= h entry.title %></a><% else %><%= h entry.title %><% end %></h3>
+<%   if entry.places.any? || entry.note -%>
+      <p class="meta"><%= h [entry.places.map { |p| p["name"] }.join(", "), entry.note].reject { |t| t.to_s.empty? }.join(" · ") %></p>
+<%   end -%>
+<%   if entry.parts.any? -%>
+      <table class="cal-parts">
+<%     previous = nil -%>
+<%     entry.parts.each do |part| -%>
+<%       day = Website::Calendar.day(part.start) -%>
+        <tr>
+          <th scope="row"><%= h weekday_de(part.start) if day != previous %></th>
+          <td><%= h times_de(part.start, part.end) %></td>
+          <td><% part_record = data[part.id] %><% if part_record && part_record["url"] %><a href="<%= part_record["url"] %>"><%= h part.title %></a><% else %><%= h part.title %><% end %></td>
+        </tr>
+<%       previous = day -%>
+<%     end -%>
+      </table>
+<%   end -%>
+    </li>
+<% end -%>
+  </ul>
+</section>
+<% end -%>
+<% end -%>
+<%= json_ld(data.calendar.upcoming(today).map { |entry|
+  record = data[entry.id]
+  { "@context" => "https://schema.org", "@type" => "Event", "name" => entry.title,
+    "startDate" => entry.start, "endDate" => entry.end,
+    "eventStatus" => "https://schema.org/EventScheduled",
+    "location" => entry.places.map { |p| { "@type" => "Place", "name" => p["name"] } },
+    "url" => (absolute(record["url"]) if record && record["url"]) }.compact
+}) %>

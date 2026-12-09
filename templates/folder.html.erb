@@ -1,0 +1,6 @@
+<h1><%= h folder["name"] %></h1>
+<div class="cards">
+<% data.contents_in(folder).each do |content| -%>
+<%= render "_card", content: content %>
+<% end -%>
+</div>

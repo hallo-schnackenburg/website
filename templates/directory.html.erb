@@ -1,0 +1,11 @@
+<h1>Verzeichnis</h1>
+<% Website::ENTITY_TYPES.each do |type, t| entities = data.entities_of(type); next if entities.empty? -%>
+<section>
+  <h2><a href="/verzeichnis/<%= t[:path] %>/"><%= t[:many] %></a></h2>
+  <ul class="names">
+<% entities.each do |entity| -%>
+    <li><a href="<%= entity["url"] %>"><%= h entity["name"] %></a></li>
+<% end -%>
+  </ul>
+</section>
+<% end -%>

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+<% if config.noindex -%>
+  <meta name="robots" content="noindex, nofollow">
+<% end -%>
+  <title><%= h [page[:title], config.site_name].compact.join(" – ") %></title>
+<% if page[:description] -%>
+  <meta name="description" content="<%= h page[:description] %>">
+<% end -%>
+  <link rel="canonical" href="<%= h absolute(page[:url]) %>">
+  <meta property="og:site_name" content="<%= h config.site_name %>">
+  <meta property="og:title" content="<%= h page[:title] || config.site_name %>">
+  <meta property="og:url" content="<%= h absolute(page[:url]) %>">
+<% if page[:description] -%>
+  <meta property="og:description" content="<%= h page[:description] %>">
+<% end -%>
+<% if page[:image] -%>
+  <meta property="og:image" content="<%= h page[:image] %>">
+<% end -%>
+<% if data.calendar -%>
+  <link rel="alternate" type="text/calendar" title="Kalender" href="/kalender.ics">
+<% end -%>
+  <link rel="stylesheet" href="<%= asset("style.css") %>">
+</head>
+<body class="page-<%= page[:template] %>">
+  <header class="site-header">
+    <div class="wrap">
+      <a class="site-name" href="/"><%= h config.site_name %><span> an der Elbe</span></a>
+      <nav class="site-nav" aria-label="Themen">
+<% data.folders.each do |folder| -%>
+        <a href="<%= folder["url"] %>"<%= ' aria-current="page"' if page[:url].start_with?(folder["url"]) %>><%= h folder["name"] %></a>
+<% end -%>
+<% if data.calendar -%>
+        <a href="/kalender/"<%= ' aria-current="page"' if page[:url].start_with?("/kalender/") %>>Kalender</a>
+<% end -%>
+        <a href="/verzeichnis/"<%= ' aria-current="page"' if page[:url].start_with?("/verzeichnis/") %>>Verzeichnis</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+<%= body %>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Demo, generiert aus <code>database-dev</code> am <%= date_de(Website.berlin_today) %>.</p>
+    </div>
+  </footer>
+  <script>
+    document.addEventListener("input", function (event) {
+      var compare = event.target.closest(".compare");
+      if (compare) compare.style.setProperty("--pos", event.target.value + "%");
+    });
+  </script>
+</body>
+</html>

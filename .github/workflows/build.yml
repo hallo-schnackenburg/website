@@ -1,0 +1,127 @@
+# Builds the website from the data of a data repository and the calendar.json of its artifacts, and publishes it on Cloudflare Pages (project
+# schnackenburg-website). Started by the job `artifacts` of the data repository when its index or calendar changed (the editor's consumers.yaml),
+# for a pull request by its job `previews`, by the schedule below, or by hand.
+#
+#   source  the data repository (owner/name); the production repository gives the main branch of the project, any other one its own branch
+#           (database-dev: `dev`, database-staging: `staging`). The schedule uses the variable SCHEDULE_SOURCE of this repository, the production
+#           repository if it is not set (it fails every night as long as that is not in use, on purpose: so it is not forgotten).
+#   ref     `main`: the data of the main branch and the calendar.json of the branch `artifacts`; `pr/<number>`: the data of the pull request and the
+#           calendar.json it made (branch `previews`, pr/<number>/calendar.json), the address of its deployment is then put into a comment of the
+#           pull request
+#
+# The calendar is cut at the day of the build, so the site is made again every night. Only the production site is for search engines.
+# Needs the secrets CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the variable FILES_BASE_URL (the public address of the
+# object storage, https://<bucket>.<endpoint host>); optionally the variable BASE_URL (the address of the site).
+
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Data repository (owner/name)
+        default: hallo-schnackenburg/database-production
+      ref:
+        description: main, or pr/<number>
+        default: main
+  schedule:
+    - cron: '27 23 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ inputs.source || vars.SCHEDULE_SOURCE || 'hallo-schnackenburg/database-production' }}-${{ inputs.ref || 'main' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SOURCE: ${{ inputs.source || vars.SCHEDULE_SOURCE || 'hallo-schnackenburg/database-production' }}
+      REF: ${{ inputs.ref || 'main' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+      - name: Get the data
+        run: |
+          # git, not raw.githubusercontent.com: that is cached for minutes
+          url="https://github.com/$SOURCE.git"
+          case "$REF" in
+            main)
+              git clone --quiet --depth 1 --branch main "$url" "$RUNNER_TEMP/data"
+              git clone --quiet --depth 1 --branch artifacts "$url" "$RUNNER_TEMP/artifacts"
+              calendar="$RUNNER_TEMP/artifacts/calendar.json" ;;
+            pr/*)
+              git clone --quiet --depth 1 "$url" "$RUNNER_TEMP/data"
+              git -C "$RUNNER_TEMP/data" fetch --quiet --depth 1 origin "pull/${REF#pr/}/head"
+              git -C "$RUNNER_TEMP/data" checkout --quiet FETCH_HEAD
+              git clone --quiet --depth 1 --branch previews "$url" "$RUNNER_TEMP/artifacts"
+              calendar="$RUNNER_TEMP/artifacts/$REF/calendar.json" ;;
+            *) echo "::error::ref must be main or pr/<number>"; exit 1 ;;
+          esac
+          mkdir -p tmp/calendar
+          cp "$calendar" tmp/calendar/calendar.json
+      - name: Build
+        env:
+          CONTENTS_DIR: ${{ runner.temp }}/data
+          FILES_BASE_URL: ${{ vars.FILES_BASE_URL }}
+          BASE_URL: ${{ vars.BASE_URL || 'https://schnackenburg-website.pages.dev' }}
+        run: |
+          # Test deployments (everything but the production data) are not for search engines.
+          if [ "${SOURCE#*/}" != database-production ]; then export NOINDEX=1; fi
+          bin/build
+      - name: Publish
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::The secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing in this repository."
+            exit 1
+          fi
+          name="${SOURCE#*/}"        # database-production, database-staging, database-dev
+          env="${name#database-}"    # production, staging, dev
+          if [ "$REF" = main ]; then
+            if [ "$env" = production ]; then branch=main; else branch="$env"; fi
+          else
+            branch="pr-${REF#pr/}-$env"
+          fi
+          npx --yes wrangler@4 pages deploy _site --project-name schnackenburg-website --branch "$branch" --commit-dirty=true | tee "$RUNNER_TEMP/deploy.log"
+          # The address of the deployment of this branch (the same for every push); the one of this deployment if the log names no alias.
+          urls=$(grep -o 'https://[A-Za-z0-9.-]*\.pages\.dev' "$RUNNER_TEMP/deploy.log" | sort -u)
+          alias=$(grep -i 'alias' "$RUNNER_TEMP/deploy.log" | grep -o 'https://[A-Za-z0-9.-]*\.pages\.dev' | head -n 1)
+          [ -n "$alias" ] || alias=$(printf '%s\n' "$urls" | head -n 1)
+          echo "url=$alias" >> "$GITHUB_OUTPUT"
+      # What a pull request of the data repository gets: the address of the preview as a comment there (the same one is updated at every push).
+      - name: Name of the data repository
+        id: source
+        if: startsWith(env.REF, 'pr/')
+        run: echo "name=${SOURCE#*/}" >> "$GITHUB_OUTPUT"
+      - name: Token for the data repository
+        id: app
+        if: startsWith(env.REF, 'pr/')
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.DISPATCH_APP_ID }}
+          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
+          owner: hallo-schnackenburg
+          repositories: ${{ steps.source.outputs.name }}
+      - name: Comment on the pull request
+        if: startsWith(env.REF, 'pr/')
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          number="${REF#pr/}"
+          marker='<!-- preview-website -->'
+          body="$marker"$'\n'"Vorschau der Website: $URL"
+          list="repos/$SOURCE/issues/$number/comments"
+          id=$(gh api "$list" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then gh api --method PATCH "repos/$SOURCE/issues/comments/$id" -f body="$body" > /dev/null
+          else gh api --method POST "$list" -f body="$body" > /dev/null; fi

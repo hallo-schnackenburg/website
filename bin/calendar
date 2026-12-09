@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Makes tmp/calendar/calendar.json from the data (what the CI of the data repo publishes on the branch `artifacts`), for bin/build and bin/serve.
+# EDITOR_DIR: the editor repo (default ../editor), CONTENTS_DIR: the data (default ../database/dev).
+# bin/calendar [ref], or CONTENTS_REF: a branch, a tag, a commit or a pull request (`pr/12`) of the data repo to read instead of what is checked out there; the
+# checkout stays as it is. A branch is looked up on origin (fetched first), `pr/12` is the head of pull request 12.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+editor="$(cd "${EDITOR_DIR:-$root/../editor}" && pwd)"
+data="$(cd "${CONTENTS_DIR:-$root/../database/dev}" && pwd)"
+ref="${1:-${CONTENTS_REF:-}}"
+mkdir -p "$root/tmp/calendar"
+if [ -n "$ref" ]; then
+  case "$ref" in
+    pr/*) git -C "$data" fetch --quiet origin "pull/${ref#pr/}/head:refs/remotes/origin/$ref" ;;
+    *) git -C "$data" fetch --quiet origin 2>/dev/null || true ;;
+  esac
+  rev="$(git -C "$data" rev-parse --verify --quiet "origin/$ref^{commit}" || git -C "$data" rev-parse --verify --quiet "$ref^{commit}")" \
+    || { echo "CONTENTS_REF: no branch, tag, commit or pull request '$ref' in $data" >&2; exit 1; }
+  checkout="$root/tmp/data" # the whole tree: bin/serve and bin/build then read the pages from there too
+  rm -rf "$checkout"
+  mkdir -p "$checkout"
+  git -C "$data" archive "$rev" folders contents entities objects | tar -x -C "$checkout"
+  data="$checkout"
+  echo "data: $ref ($rev)" >&2
+fi
+cd "$editor"
+npm run --silent build-calendar --workspace @editor/core -- "$data" "$root/tmp/calendar"

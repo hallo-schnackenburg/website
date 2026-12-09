@@ -1,0 +1,7 @@
+<p class="meta"><a href="/verzeichnis/">Verzeichnis</a></p>
+<h1><%= h page[:title] %></h1>
+<ul class="names">
+<% entities.each do |entity| -%>
+  <li><a href="<%= entity["url"] %>"><%= h entity["name"] %></a> <span class="meta"><%= entity["backlinks"].size if entity["backlinks"].any? %></span></li>
+<% end -%>
+</ul>

@@ -1,0 +1,62 @@
+#!/usr/bin/env ruby
+# Builds the site, serves _site/ locally and rebuilds whenever templates,
+# assets, lib or the data repo change (polling, no extra gems).
+require "bundler/setup"
+require "rbconfig"
+require "webrick"
+require_relative "../lib/website"
+
+# bin/serve [ref]: the data of a branch, tag, commit or pull request (pr/12) of the data repo instead of its checkout
+if (ref = ARGV.shift)
+  system(File.expand_path("calendar", __dir__), ref) or abort("No data for #{ref}.")
+  ENV["CONTENTS_DIR"] = File.expand_path("../tmp/data", __dir__)
+end
+
+config = Website::Config.new
+port   = Integer(ENV.fetch("PORT", 4000))
+build  = File.expand_path("build", __dir__)
+watch  = [
+  File.join(Website::ROOT, "{templates,assets,lib}", "**", "*"),
+  File.join(config.data_dir, "{folders,contents,entities,objects}", "**", "*.yaml")
+]
+
+rebuild = -> { system(RbConfig.ruby, build) || warn("Build failed, still serving the last good version.") }
+signature = -> { Dir[*watch].filter_map { |f| [f, File.mtime(f).to_f] if File.file?(f) }.hash }
+
+rebuild.call
+
+Thread.new do
+  last = signature.call
+  loop do
+    sleep 1
+    current = signature.call
+    next if current == last
+    last = current
+    rebuild.call
+  end
+end
+
+server = WEBrick::HTTPServer.new(
+  Port: port,
+  BindAddress: "127.0.0.1",
+  AccessLog: [],
+  Logger: WEBrick::Log.new($stderr, WEBrick::Log::WARN)
+)
+
+server.mount_proc("/") do |req, res|
+  path = File.join(config.out_dir, req.path)
+  path = File.join(path, "index.html") if File.directory?(path)
+  if File.file?(path) && File.expand_path(path).start_with?(config.out_dir)
+    res.body = File.binread(path)
+    res.content_type = WEBrick::HTTPUtils.mime_type(path, WEBrick::HTTPUtils::DefaultMimeTypes)
+  else
+    res.status = 404
+    res.content_type = "text/html; charset=utf-8"
+    res.body = File.binread(File.join(config.out_dir, "404.html"))
+  end
+  res["Cache-Control"] = "no-store"
+end
+
+trap("INT") { server.shutdown }
+puts "Serving http://localhost:#{port}/ (Ctrl-C to stop)"
+server.start

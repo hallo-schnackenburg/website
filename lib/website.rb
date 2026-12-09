@@ -1,0 +1,439 @@
+require "cgi"
+require "date"
+require "erb"
+require "fileutils"
+require "json"
+require "set"
+require "yaml"
+require "kramdown"
+require "kramdown-parser-gfm"
+require_relative "calendar"
+
+module Website
+  # The day in Berlin, whatever time zone the machine has (the runners are on UTC): the calendar is cut at it.
+  def self.berlin_today
+    zone = ENV["TZ"]
+    ENV["TZ"] = "Europe/Berlin"
+    Date.parse(Time.now.strftime("%Y-%m-%d"))
+  ensure
+    zone ? ENV["TZ"] = zone : ENV.delete("TZ")
+  end
+
+  ROOT = File.expand_path("..", __dir__)
+
+  MONTHS = %w[Januar Februar März April Mai Juni Juli August September Oktober November Dezember].freeze
+
+  # Entity types: URL segment, singular label, plural label, schema.org type.
+  ENTITY_TYPES = {
+    "place"        => { path: "orte",            one: "Ort",            many: "Orte",            schema: "Place" },
+    "person"       => { path: "personen",        one: "Person",         many: "Personen",        schema: "Person" },
+    "organization" => { path: "organisationen",  one: "Organisation",   many: "Organisationen",  schema: "Organization" },
+    "event"        => { path: "veranstaltungen", one: "Veranstaltung",  many: "Veranstaltungen", schema: "Event" },
+    "thing"        => { path: "dinge",           one: "Ding",           many: "Dinge",           schema: "Thing" }
+  }.freeze
+
+  DIRECTORY_PATH = "verzeichnis".freeze
+
+  class Config
+    attr_reader :data_dir, :out_dir, :base_url, :files_base_url, :site_name, :calendar_file, :noindex
+
+    def initialize(env = ENV)
+      @data_dir       = File.expand_path(env.fetch("CONTENTS_DIR", "../database/dev"), ROOT)
+      @out_dir        = File.join(ROOT, "_site")
+      @base_url       = env.fetch("BASE_URL", "https://schnackenburg.de").chomp("/")
+      @files_base_url = env.fetch("FILES_BASE_URL") { abort "FILES_BASE_URL is not set: the public base URL of the object storage (https://<bucket>.<endpoint host>). Images are only taken from there." }.chomp("/")
+      @site_name      = env.fetch("SITE_NAME", "Schnackenburg")
+      # calendar.json of the branch `artifacts` of the data repo (bin/calendar makes one from the local data); without it there is no calendar.
+      @calendar_file  = File.expand_path(env.fetch("CALENDAR_FILE", File.join("tmp", "calendar", "calendar.json")), ROOT)
+      @noindex        = env["NOINDEX"] == "1" # test deployments: not for search engines
+    end
+  end
+
+  module Slug
+    TRANSLIT = { "ä" => "ae", "ö" => "oe", "ü" => "ue", "Ä" => "ae", "Ö" => "oe", "Ü" => "ue", "ß" => "ss" }.freeze
+
+    def self.call(text)
+      s = text.to_s.gsub(/[äöüÄÖÜß]/, TRANSLIT).gsub("&", " und ")
+      s = s.unicode_normalize(:nfkd).gsub(/\p{Mn}/, "")
+      s.downcase.gsub(/[^a-z0-9]+/, "-").gsub(/\A-+|-+\z/, "")
+    end
+  end
+
+  # Loads the data repo and derives everything the views need:
+  # URLs, backlinks, excerpts, image URLs. Nothing here is stored back.
+  class Data
+    attr_reader :config, :folders, :contents, :entities, :objects
+    attr_accessor :calendar
+
+    def initialize(config)
+      @config = config
+      @by_id = {}
+      @used_paths = Set.new([DIRECTORY_PATH, "assets"])
+      load_records
+      assign_urls
+      link_backlinks
+    end
+
+    def [](id)
+      @by_id[id]
+    end
+
+    def entities_of(type)
+      entities.select { |e| e["type"] == type }.sort_by { |e| e["name"].to_s.downcase }
+    end
+
+    def contents_in(folder)
+      contents.select { |c| c["parent"] == folder["id"] }
+    end
+
+    def latest(n)
+      contents.first(n)
+    end
+
+    # The public URL of the picture of an object, from the object storage. `preview: true` takes the small preview where the
+    # file has one (for lists and cards); without it, or without a preview, the main file.
+    def image_url(object, preview: false)
+      return unless object
+      files = Array(object["files"])
+      file  = files.find { |f| f["role"] == "main" } || files.first
+      return unless file && file["path"]
+      path = (Array(file["variants"]).find { |v| v["kind"] == "preview" } || {})["path"] if preview
+      "#{config.files_base_url}/#{path || file["path"]}"
+    end
+
+    def first_object(content)
+      id = content.dig("text", "body").to_s[/\]\(object:([0-9a-z]+)\)/, 1] || Array(content["objects"]).first
+      self[id]
+    end
+
+    def excerpt(content, length = 180)
+      text = content.dig("text", "teaser") || content.dig("text", "summary") || content.dig("text", "body").to_s
+      plain = text.lines
+                  .reject { |l| l =~ /\A\s*(#|!\[|\||-{3,})/ }
+                  .join(" ")
+                  .gsub(/!\[[^\]]*\]\([^)]*\)/, "")
+                  .gsub(/\[([^\]]*)\]\([^)]*\)/, '\1')
+                  .gsub(/[*_`>]+/, "")
+                  .gsub(/\s+/, " ").strip
+      return plain if plain.length <= length
+      plain[0, length].sub(/\s+\S*\z/, "") + " …"
+    end
+
+    def label(record)
+      record["title"] || record["name"] || record["id"]
+    end
+
+    def public_tags(content)
+      Array(content["tags"]).reject { |t| t.start_with?("_") }
+    end
+
+    private
+
+    def load_records
+      files = Dir[File.join(config.data_dir, "{folders,contents,entities,objects}", "**", "*.yaml")]
+      raise "No data found in #{config.data_dir} (set CONTENTS_DIR)" if files.empty?
+
+      files.each do |path|
+        record = YAML.safe_load(File.read(path), permitted_classes: [Date, Time])
+        next unless record.is_a?(Hash) && record["id"]
+        record["backlinks"] = []
+        @by_id[record["id"]] = record
+      end
+
+      all = @by_id.values
+      @folders  = all.select { |r| r["type"] == "folder" && r["of"] == "content" }
+      @contents = all.select { |r| r["type"] == "content" }
+                     .sort_by { |c| [c["published"] || Date.new(0), c["title"].to_s] }.reverse
+      @entities = all.select { |r| ENTITY_TYPES.key?(r["type"]) }
+      @objects  = all.select { |r| r["type"] == "object" }
+
+      @folders.select! { |f| contents_in(f).any? }
+      @folders.sort_by! { |f| f["name"].to_s.downcase }
+    end
+
+    def assign_urls
+      folders.each do |folder|
+        folder["path"] = unique_path(nil, folder["name"], folder["id"])
+        folder["url"]  = "/#{folder["path"]}/"
+      end
+
+      contents.each do |content|
+        folder = self[content["parent"]]
+        prefix = folder && folder["path"] ? folder["path"] : "inhalte"
+        content["folder"] = folder if folder && folder["url"]
+        content["path"]   = unique_path(prefix, content["title"], content["id"])
+        content["url"]    = "/#{content["path"]}/"
+      end
+
+      entities.each do |entity|
+        prefix = "#{DIRECTORY_PATH}/#{ENTITY_TYPES[entity["type"]][:path]}"
+        entity["path"] = unique_path(prefix, entity["name"], entity["id"])
+        entity["url"]  = "/#{entity["path"]}/"
+      end
+    end
+
+    def unique_path(prefix, text, id)
+      slug = Slug.call(text)
+      slug = id if slug.empty?
+      path = [prefix, slug].compact.join("/")
+      path = [prefix, "#{slug}-#{id[-6..]}"].compact.join("/") if @used_paths.include?(path)
+      @used_paths << path
+      path
+    end
+
+    def link_backlinks
+      contents.each do |content|
+        content["about_records"] = Array(content["about"]).filter_map { |id| self[id] }.select { |r| r["url"] }
+        content["about_records"].each { |target| target["backlinks"] << content }
+      end
+    end
+  end
+
+  # Renders markdown and turns object references into figures.
+  class Markdown
+    IMG = /<img\b[^>]*>/
+    OBJECT_IMG_PARAGRAPH = %r{<p>((?:\s*<img\b[^>]*src="object:[0-9a-z]+"[^>]*>\s*)+)</p>}
+
+    def initialize(data)
+      @data = data
+    end
+
+    BARE_URL = %r{(?<!\]\()(?<![<\["'=/\w])https?://[^\s<>"]+}
+
+    # Markdown has no links for bare addresses: they get angle brackets (not the ones that already are in a link; trailing punctuation stays outside).
+    def autolink(text)
+      text.to_s.gsub(BARE_URL) do |url|
+        tail = url[/[.,;:!?)\]]+\z/].to_s
+        keep = tail.start_with?(")") && url.count("(") >= url.count(")") ? 1 : 0
+        cut = tail.length - keep
+        url, rest = cut.positive? ? [url[0...-cut], url[-cut..]] : [url, ""]
+        "<#{url}>#{rest}"
+      end
+    end
+
+    def call(text)
+      html = Kramdown::Document.new(autolink(text), input: "GFM", hard_wrap: false, auto_ids: true).to_html
+      html = html.gsub(OBJECT_IMG_PARAGRAPH) do
+        images = Regexp.last_match(1).scan(IMG)
+        images.size == 2 ? compare(*images) : images.map { |img| figure(img) }.join("\n")
+      end
+      html = html.gsub(/(src|href)="object:([0-9a-z]+)"/) { %(#{$1}="#{CGI.escapeHTML(@data.image_url(@data[$2]).to_s)}") }
+      html.gsub(%r{<a href="(https?://)}, '<a rel="noopener" href="\1')
+    end
+
+    private
+
+    def figure(img)
+      id     = img[/src="object:([0-9a-z]+)"/, 1]
+      object = @data[id]
+      url    = @data.image_url(object)
+      return "" unless url
+
+      inline_alt = CGI.unescapeHTML(img[/alt="([^"]*)"/, 1].to_s)
+      alt        = object["alt"] || inline_alt
+      caption    = object["caption"]
+      credit     = object["license"] || (inline_alt unless inline_alt.empty? || inline_alt == caption)
+
+      parts = []
+      parts << %(<figure class="figure">)
+      parts << %(<img src="#{h url}" alt="#{h alt}" loading="lazy">)
+      if caption || credit
+        parts << "<figcaption>"
+        parts << h(caption) if caption
+        parts << %(<span class="credit">#{h credit}</span>) if credit
+        parts << "</figcaption>"
+      end
+      parts << "</figure>"
+      parts.join
+    end
+
+    # Two pictures in one paragraph (then and now): stacked, the second one revealed by a slider.
+    def compare(first, second)
+      before, after = [first, second].map { |img| @data[img[/src="object:([0-9a-z]+)"/, 1]] }
+      urls = [before, after].map { |object| @data.image_url(object) }
+      return [figure(first), figure(second)].join("\n") unless urls.all?
+
+      years  = [before, after].map { |object| object["date"].to_s[/\A\d{4}/] }
+      label  = years.all? ? "Vergleich #{years[0]} und #{years[1]}" : "Vergleich"
+      credit = [before, after].filter_map { |object| object["license"] }.uniq
+
+      parts = []
+      parts << %(<figure class="figure compare" style="--pos: 50%">)
+      parts << %(<div class="compare-frame">)
+      parts << %(<img src="#{h urls[0]}" alt="#{h before["alt"] || before["title"]}" loading="lazy">)
+      parts << %(<img class="compare-after" src="#{h urls[1]}" alt="#{h after["alt"] || after["title"]}" loading="lazy">)
+      parts << %(<span class="compare-label compare-before">#{h years[0]}</span>) if years[0]
+      parts << %(<span class="compare-label compare-now">#{h years[1]}</span>) if years[1]
+      parts << %(<input type="range" min="0" max="100" value="50" step="0.5" aria-label="#{h label}">)
+      parts << "</div>"
+      if before["caption"] || credit.any?
+        parts << "<figcaption>"
+        parts << h(before["caption"]) if before["caption"]
+        credit.each { |line| parts << %(<span class="credit">#{h line}</span>) }
+        parts << "</figcaption>"
+      end
+      parts << "</figure>"
+      parts.join
+    end
+
+    def h(text)
+      CGI.escapeHTML(text.to_s)
+    end
+  end
+
+  # Template context: helpers available inside every .erb file.
+  class View
+    attr_reader :data, :config, :page
+
+    def initialize(data, page)
+      @data   = data
+      @config = data.config
+      @page   = page
+      @markdown = Markdown.new(data)
+    end
+
+    def render(name, locals = {})
+      template = ERB.new(File.read(File.join(ROOT, "templates", "#{name}.html.erb")), trim_mode: "-")
+      b = binding
+      locals.each { |k, v| b.local_variable_set(k, v) }
+      template.result(b)
+    end
+
+    def h(text)
+      CGI.escapeHTML(text.to_s)
+    end
+
+    def markdown(text)
+      @markdown.call(text)
+    end
+
+    def date_de(date)
+      return "" unless date
+      "#{date.day}. #{MONTHS[date.month - 1]} #{date.year}"
+    end
+
+    # "Fr., 17. Juli", "Fr., 17. – So., 19. Juli", "Do., 30. Juli – So., 2. August": the days of a date of the calendar.
+    def days_de(entry)
+      first = Calendar.day(entry.start)
+      last  = Calendar.last_day(entry)
+      short = ->(d) { "#{Calendar::WEEKDAYS_SHORT[d.wday]}., #{d.day}." }
+      return "#{short.(first)} #{MONTHS[first.month - 1]}" if first == last
+      return "#{short.(first)} – #{short.(last)} #{MONTHS[last.month - 1]}" if first.month == last.month && first.year == last.year
+      "#{short.(first)} #{MONTHS[first.month - 1]} – #{short.(last)} #{MONTHS[last.month - 1]}"
+    end
+
+    # "16:00 Uhr", "16:00–18:00 Uhr", or nothing for a date without a time.
+    def times_de(start, finish)
+      from = Calendar.time(start)
+      return unless from
+      to = Calendar.time(finish)
+      to = nil if to && Calendar.day(start) != Calendar.day(finish)
+      "#{from}#{"–#{to}" if to} Uhr"
+    end
+
+    def weekday_de(text)
+      Calendar::WEEKDAYS[Calendar.day(text).wday]
+    end
+
+    def absolute(url)
+      "#{config.base_url}#{url}"
+    end
+
+    def asset(name)
+      path = File.join(ROOT, "assets", name)
+      "/assets/#{name}?v=#{File.mtime(path).to_i}"
+    end
+
+    def type_label(record, plural: false)
+      t = ENTITY_TYPES[record["type"]]
+      return "Beitrag" unless t
+      plural ? t[:many] : t[:one]
+    end
+
+    def json_ld(object)
+      %(<script type="application/ld+json">#{JSON.generate(object).gsub("</", "<\\/")}</script>)
+    end
+
+    def schema_ref(record)
+      type = ENTITY_TYPES.dig(record["type"], :schema) || "Article"
+      { "@type" => type, "name" => data.label(record), "url" => absolute(record["url"]) }
+    end
+  end
+
+  class Builder
+    def initialize(config = Config.new)
+      @config = config
+    end
+
+    def call
+      started = Time.now
+      @data = Data.new(@config)
+      @data.calendar = Calendar.load(@config.calendar_file)
+      puts "No calendar: #{@config.calendar_file} is missing (set CALENDAR_FILE or run bin/calendar)." unless @data.calendar
+      @tmp  = "#{@config.out_dir}.tmp"
+      FileUtils.rm_rf(@tmp)
+      FileUtils.mkdir_p(@tmp)
+
+      @pages = []
+      page("/", "index", title: nil, description: "#{@config.site_name} an der Elbe: Ort, Menschen, Natur, Kultur und Veranstaltungen.")
+      @data.folders.each do |folder|
+        page(folder["url"], "folder", title: folder["name"], folder: folder,
+             description: "#{folder["name"]} in #{@config.site_name}: #{@data.contents_in(folder).size} Beiträge.")
+      end
+      @data.contents.each do |content|
+        page(content["url"], "content", title: content["title"], content: content,
+             description: @data.excerpt(content, 155), image: @data.image_url(@data.first_object(content)))
+      end
+      page("/#{DIRECTORY_PATH}/", "directory", title: "Verzeichnis",
+           description: "Orte, Personen, Organisationen und Veranstaltungen in #{@config.site_name}.")
+      ENTITY_TYPES.each do |type, t|
+        entities = @data.entities_of(type)
+        next if entities.empty?
+        page("/#{DIRECTORY_PATH}/#{t[:path]}/", "entity_list", title: t[:many], type: type, entities: entities,
+             description: "#{t[:many]} in #{@config.site_name}.")
+      end
+      @data.entities.each do |entity|
+        page(entity["url"], "entity", title: entity["name"], entity: entity,
+             description: "#{entity["name"]} (#{ENTITY_TYPES[entity["type"]][:one]}) in #{@config.site_name}.")
+      end
+      if @data.calendar
+        page("/kalender/", "calendar", title: "Kalender", today: Website.berlin_today,
+             description: "Veranstaltungen in #{@config.site_name}: die nächsten Termine.")
+        write("kalender.ics", @data.calendar.ics(@data, @config.base_url, @config.site_name))
+        write("kalender/calendar.json", File.read(@config.calendar_file))
+      end
+      page("/404.html", "not_found", title: "Seite nicht gefunden", file: "404.html", sitemap: false)
+
+      write("sitemap.xml", sitemap)
+      write("robots.txt", @config.noindex ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nAllow: /\nSitemap: #{@config.base_url}/sitemap.xml\n")
+      write("_headers", "/*\n  X-Robots-Tag: noindex, nofollow\n") if @config.noindex
+      FileUtils.cp_r(File.join(ROOT, "assets"), File.join(@tmp, "assets"))
+
+      FileUtils.rm_rf(@config.out_dir)
+      FileUtils.mv(@tmp, @config.out_dir)
+      puts format("Built %d pages from %s in %.2fs", @pages.size, @config.data_dir, Time.now - started)
+    end
+
+    private
+
+    def page(url, template, title:, description: nil, image: nil, file: nil, sitemap: true, **locals)
+      meta = { url: url, title: title, description: description, image: image, template: template }
+      view = View.new(@data, meta)
+      body = view.render(template, locals)
+      html = view.render("layout", body: body)
+      write(file || File.join(url.delete_prefix("/"), "index.html"), html)
+      @pages << url if sitemap
+    end
+
+    def write(rel, content)
+      path = File.join(@tmp, rel)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, content)
+    end
+
+    def sitemap
+      urls = @pages.map { |u| "  <url><loc>#{CGI.escapeHTML(@config.base_url + u)}</loc></url>" }
+      %(<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n#{urls.join("\n")}\n</urlset>\n)
+    end
+  end
+end

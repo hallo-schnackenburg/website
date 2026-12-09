@@ -1,0 +1,35 @@
+<% t = Website::ENTITY_TYPES[entity["type"]] -%>
+<p class="meta"><a href="/verzeichnis/">Verzeichnis</a> · <a href="/verzeichnis/<%= t[:path] %>/"><%= t[:many] %></a></p>
+<h1><%= h entity["name"] %></h1>
+<% if entity["description"] -%>
+<div class="prose">
+<%= markdown(entity["description"]) %>
+</div>
+<% end -%>
+<% if data.calendar && entity["type"] == "event" -%>
+<%   dates = data.calendar.for_event(entity["id"], Website.berlin_today) -%>
+<%   parts = dates.empty? ? data.calendar.for_part(entity["id"], Website.berlin_today).map(&:first) : [] -%>
+<%   dates = parts if dates.empty? -%>
+<%   if dates.any? -%>
+<section class="related">
+  <h2>Nächste Termine</h2>
+  <ul>
+<%     dates.each do |entry| -%>
+    <li><%= h days_de(entry) %><% if (time = times_de(entry.start, entry.end)) %> · <%= h time %><% end %></li>
+<%     end -%>
+  </ul>
+</section>
+<%   end -%>
+<% end -%>
+<% if entity["backlinks"].any? -%>
+<section class="related">
+  <h2>Beiträge</h2>
+  <div class="cards">
+<% entity["backlinks"].each do |content| -%>
+<%= render "_card", content: content %>
+<% end -%>
+  </div>
+</section>
+<% end -%>
+<%= json_ld(schema_ref(entity).merge("@context" => "https://schema.org",
+  "subjectOf" => entity["backlinks"].map { |c| { "@type" => "Article", "headline" => c["title"], "url" => absolute(c["url"]) } })) %>

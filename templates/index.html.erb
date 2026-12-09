@@ -1,0 +1,22 @@
+<section class="intro">
+  <h1><%= h config.site_name %> an der Elbe</h1>
+  <p>Neuigkeiten, Orte, Vereine und Termine aus Schnackenburg, Gummern, Holtorf und Kapern.</p>
+</section>
+
+<section>
+  <h2>Neu</h2>
+  <div class="cards">
+<% data.latest(6).each do |content| -%>
+<%= render "_card", content: content %>
+<% end -%>
+  </div>
+</section>
+
+<section>
+  <h2>Themen</h2>
+  <ul class="topics">
+<% data.folders.each do |folder| -%>
+    <li><a href="<%= folder["url"] %>"><%= h folder["name"] %></a> <span class="meta"><%= data.contents_in(folder).size %></span></li>
+<% end -%>
+  </ul>
+</section>

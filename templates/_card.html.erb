@@ -1,0 +1,15 @@
+<% object = data.first_object(content); image = data.image_url(object, preview: true) -%>
+<article class="card">
+  <a href="<%= content["url"] %>">
+<% if image -%>
+    <img src="<%= h image %>" alt="" loading="lazy">
+<% else -%>
+    <div class="card-placeholder"></div>
+<% end -%>
+    <div class="card-body">
+      <p class="meta"><%= h content["folder"] && content["folder"]["name"] %> · <time datetime="<%= content["published"] %>"><%= date_de(content["published"]) %></time></p>
+      <h3><%= h content["title"] %></h3>
+      <p><%= h data.excerpt(content) %></p>
+    </div>
+  </a>
+</article>

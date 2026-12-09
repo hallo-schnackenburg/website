@@ -1,0 +1,41 @@
+<article class="content">
+  <header>
+<% if content["folder"] -%>
+    <p class="meta"><a href="<%= content["folder"]["url"] %>"><%= h content["folder"]["name"] %></a> · <time datetime="<%= content["published"] %>"><%= date_de(content["published"]) %></time></p>
+<% end -%>
+    <h1><%= h content["title"] %></h1>
+  </header>
+  <div class="prose">
+<%= markdown(content.dig("text", "body")) %>
+  </div>
+<% if content["about_records"].any? -%>
+  <section class="related">
+    <h2>Bezüge</h2>
+<%= render "_list", records: content["about_records"] %>
+  </section>
+<% end -%>
+<% if content["backlinks"].any? -%>
+  <section class="related">
+    <h2>Erwähnt in</h2>
+<%= render "_list", records: content["backlinks"] %>
+  </section>
+<% end -%>
+<% tags = data.public_tags(content); if tags.any? -%>
+  <ul class="tags">
+<% tags.each do |tag| -%>
+    <li><%= h tag %></li>
+<% end -%>
+  </ul>
+<% end -%>
+</article>
+<%= json_ld({
+  "@context" => "https://schema.org",
+  "@type" => "Article",
+  "headline" => content["title"],
+  "datePublished" => content["published"].to_s,
+  "image" => page[:image],
+  "url" => absolute(content["url"]),
+  "about" => content["about_records"].map { |r| schema_ref(r) },
+  "keywords" => data.public_tags(content).join(", "),
+  "publisher" => { "@type" => "Organization", "name" => config.site_name, "url" => config.base_url }
+}.reject { |_, v| v.nil? || v == [] || v == "" }) %>

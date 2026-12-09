@@ -1,0 +1,12 @@
+<ul class="list">
+<% records.each do |record| -%>
+  <li>
+    <a href="<%= record["url"] %>"><%= h data.label(record) %></a>
+<% if record["type"] == "content" -%>
+    <span class="meta"><%= date_de(record["published"]) %></span>
+<% else -%>
+    <span class="meta"><%= type_label(record) %></span>
+<% end -%>
+  </li>
+<% end -%>
+</ul>
