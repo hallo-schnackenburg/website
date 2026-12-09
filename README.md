@@ -14,7 +14,7 @@ Settings (environment variables):
 |------------------|----------------------------|---------|
 | `CONTENTS_DIR`   | `../database/dev`           | data repo to read |
 | `BASE_URL`       | `https://schnackenburg.de` | canonical URLs, sitemap |
-| `FILES_BASE_URL` | – (required) | public base URL of the object storage, `https://<bucket>.<endpoint host>`, e.g. `https://schnackenburg-archiv-dev.nbg1.your-objectstorage.com`; all images come from there, the build stops without it |
+| `FILES_BASE_URL` | – (required) | public base URL of the object storage, `https://<bucket>.<endpoint host>`, e.g. `https://schnackenburg-database-dev.nbg1.your-objectstorage.com`; all images come from there, the build stops without it |
 | `CALENDAR_FILE`  | `tmp/calendar/calendar.json` | `calendar.json` of the data repo (see below); without the file the build has no calendar |
 | `NOINDEX`        | –                          | `1`: not for search engines (meta tag, `robots.txt`, `_headers`); the build workflow sets it for everything but the production data |
 | `PORT`           | `4000`                     | local server port |
