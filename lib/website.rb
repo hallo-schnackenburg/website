@@ -234,7 +234,7 @@ module Website
       inline_alt = CGI.unescapeHTML(img[/alt="([^"]*)"/, 1].to_s)
       alt        = object["alt"] || inline_alt
       caption    = object["caption"]
-      credit     = object["license"] || (inline_alt unless inline_alt.empty? || inline_alt == caption)
+      credit     = object["credit"] || (inline_alt unless inline_alt.empty? || inline_alt == caption)
 
       parts = []
       parts << %(<figure class="figure">)
@@ -257,7 +257,7 @@ module Website
 
       years  = [before, after].map { |object| object["date"].to_s[/\A\d{4}/] }
       label  = years.all? ? "Vergleich #{years[0]} und #{years[1]}" : "Vergleich"
-      credit = [before, after].filter_map { |object| object["license"] }.uniq
+      credit = [before, after].filter_map { |object| object["credit"] }.uniq
 
       parts = []
       parts << %(<figure class="figure compare" style="--pos: 50%">)

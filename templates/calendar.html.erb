@@ -1,6 +1,6 @@
 <% months = data.calendar.months(today) -%>
 <h1>Kalender</h1>
-<p class="meta"><a href="/kalender.ics">Kalender abonnieren (ICS)</a></p>
+<p class="meta"><a href="webcal://<%= URI(config.base_url).host %>/kalender.ics">Kalender abonnieren</a> · <a href="/kalender.ics">ICS</a></p>
 <% if months.empty? -%>
 <p>Keine Termine.</p>
 <% else -%>

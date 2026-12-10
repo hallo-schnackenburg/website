@@ -69,7 +69,7 @@ module Website
       host = URI(base_url).host
       stamp = (Time.parse(generated).utc rescue Time.now.utc).strftime("%Y%m%dT%H%M%SZ")
       lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//#{name}//Kalender//DE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-               "X-WR-CALNAME:#{escape("#{name}: Veranstaltungen")}", "X-WR-TIMEZONE:Europe/Berlin", *TIMEZONE]
+               "X-WR-CALNAME:#{escape("#{name}: Veranstaltungen")}", "X-WR-TIMEZONE:Europe/Berlin", "REFRESH-INTERVAL;VALUE=DURATION:PT15M", "X-PUBLISHED-TTL:PT15M", *TIMEZONE]
       events.each do |event|
         record = data[event.id]
         url = record && record["url"] ? "#{base_url}#{record["url"]}" : nil
