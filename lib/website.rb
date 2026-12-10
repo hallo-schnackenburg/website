@@ -41,7 +41,9 @@ module Website
       @data_dir       = File.expand_path(env.fetch("CONTENTS_DIR", "../database/dev"), ROOT)
       @out_dir        = File.join(ROOT, "_site")
       @base_url       = env.fetch("BASE_URL", "https://schnackenburg.de").chomp("/")
-      @files_base_url = env.fetch("FILES_BASE_URL") { abort "FILES_BASE_URL is not set: the public base URL of the object storage (https://<bucket>.<endpoint host>). Images are only taken from there." }.chomp("/")
+      files_base_url = env["FILES_BASE_URL"].to_s.strip
+      abort "FILES_BASE_URL is not set: the public base URL of the object storage (https://<bucket>.<endpoint host>). Images are only taken from there." if files_base_url.empty?
+      @files_base_url = files_base_url.chomp("/")
       @site_name      = env.fetch("SITE_NAME", "Schnackenburg")
       # calendar.json of the branch `artifacts` of the data repo (bin/calendar makes one from the local data); without it there is no calendar.
       @calendar_file  = File.expand_path(env.fetch("CALENDAR_FILE", File.join("tmp", "calendar", "calendar.json")), ROOT)
