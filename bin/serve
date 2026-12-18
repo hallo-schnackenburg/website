@@ -36,11 +36,18 @@ Thread.new do
   end
 end
 
+# A browser closing a connection it kept open is no error worth a stack trace.
+class QuietLog < WEBrick::Log
+  def log(level, data)
+    super unless data.to_s.match?(/ECONNRESET|EPIPE|ECONNABORTED/)
+  end
+end
+
 server = WEBrick::HTTPServer.new(
   Port: port,
   BindAddress: "127.0.0.1",
   AccessLog: [],
-  Logger: WEBrick::Log.new($stderr, WEBrick::Log::WARN)
+  Logger: QuietLog.new($stderr, WEBrick::Log::WARN)
 )
 
 server.mount_proc("/") do |req, res|
