@@ -35,7 +35,7 @@ module Website
   DIRECTORY_PATH = "verzeichnis".freeze
 
   class Config
-    attr_reader :data_dir, :out_dir, :base_url, :files_base_url, :site_name, :calendar_file, :noindex
+    attr_reader :data_dir, :out_dir, :base_url, :files_base_url, :site_name, :database_file, :noindex
 
     def initialize(env = ENV)
       @data_dir       = File.expand_path(env.fetch("CONTENTS_DIR", "../database/dev"), ROOT)
@@ -45,8 +45,8 @@ module Website
       abort "FILES_BASE_URL is not set: the public base URL of the object storage (https://<bucket>.<endpoint host>). Images are only taken from there." if files_base_url.empty?
       @files_base_url = files_base_url.chomp("/")
       @site_name      = env.fetch("SITE_NAME", "Schnackenburg")
-      # calendar.json of the branch `artifacts` of the data repo (bin/calendar makes one from the local data); without it there is no calendar.
-      @calendar_file  = File.expand_path(env.fetch("CALENDAR_FILE", File.join("tmp", "calendar", "calendar.json")), ROOT)
+      # entries.sqlite of the branch `artifacts` of the data repo (bin/data makes one from the local data): the calendar is made of its dates.
+      @database_file  = File.expand_path(env.fetch("DATABASE_FILE", File.join("tmp", "entries.sqlite")), ROOT)
       @noindex        = env["NOINDEX"] == "1" # test deployments: not for search engines
     end
   end
@@ -370,8 +370,7 @@ module Website
     def call
       started = Time.now
       @data = Data.new(@config)
-      @data.calendar = Calendar.load(@config.calendar_file)
-      puts "No calendar: #{@config.calendar_file} is missing (set CALENDAR_FILE or run bin/calendar)." unless @data.calendar
+      @data.calendar = Calendar.from_database(@config.database_file)
       @tmp  = "#{@config.out_dir}.tmp"
       FileUtils.rm_rf(@tmp)
       FileUtils.mkdir_p(@tmp)
@@ -398,12 +397,9 @@ module Website
         page(entity["url"], "entity", title: entity["name"], entity: entity,
              description: "#{entity["name"]} (#{ENTITY_TYPES[entity["type"]][:one]}) in #{@config.site_name}.")
       end
-      if @data.calendar
-        page("/kalender/", "calendar", title: "Kalender", today: Website.berlin_today,
-             description: "Veranstaltungen in #{@config.site_name}: die nächsten Termine.")
-        write("kalender.ics", @data.calendar.ics(@data, @config.base_url, @config.site_name))
-        write("kalender/calendar.json", File.read(@config.calendar_file))
-      end
+      page("/kalender/", "calendar", title: "Kalender", today: Website.berlin_today,
+           description: "Veranstaltungen in #{@config.site_name}: die nächsten Termine.")
+      write("kalender.ics", @data.calendar.ics(@data, @config.base_url, @config.site_name))
       page("/404.html", "not_found", title: "Seite nicht gefunden", file: "404.html", sitemap: false)
 
       write("sitemap.xml", sitemap)

@@ -2,9 +2,10 @@ require "date"
 require "json"
 require "time"
 require "uri"
+require_relative "database"
 
 module Website
-  # The calendar of the events: calendar.json as the data repository's CI makes it (core/src/calendar.ts), every date of every event for the
+  # The calendar of the events: the table `dates` of the database (see database.rb), every date of every event for the
   # current year to the end of the year after, the programme (the parts of an event) under the date it falls into. Dates are local time (Europe/Berlin):
   # "2027-07-16" is a day, "2027-07-16T16:00" a day with a time.
   class Calendar
@@ -14,17 +15,12 @@ module Website
     WEEKDAYS = %w[Sonntag Montag Dienstag Mittwoch Donnerstag Freitag Samstag].freeze
     WEEKDAYS_SHORT = %w[So Mo Di Mi Do Fr Sa].freeze
 
-    attr_reader :generated, :from, :to, :events
+    attr_reader :generated, :events
 
-    def self.load(path)
-      return unless path && File.exist?(path)
-      new(JSON.parse(File.read(path)))
-    end
+    def self.from_database(path) = new(Database.new(path).calendar_data)
 
     def initialize(json)
       @generated = json["generated"].to_s
-      @from = Date.parse(json["from"])
-      @to   = Date.parse(json["to"])
       @events = Array(json["events"]).map do |e|
         Entry.new(id: e["id"], title: e["title"], start: e["start"], end: e["end"], note: e["note"], places: Array(e["places"]),
                   parts: Array(e["parts"]).map { |p| Part.new(id: p["id"], title: p["title"], start: p["start"], end: p["end"]) })

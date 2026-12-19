@@ -5,7 +5,7 @@ require_relative "../lib/website"
 
 # bin/build [ref]: the data of a branch, tag, commit or pull request (pr/12) of the data repo instead of its checkout
 if (ref = ARGV.shift)
-  system(File.expand_path("calendar", __dir__), ref) or abort("No data for #{ref}.")
+  system(File.expand_path("data", __dir__), ref) or abort("No data for #{ref}.")
   ENV["CONTENTS_DIR"] = File.expand_path("../tmp/data", __dir__)
 end
 
