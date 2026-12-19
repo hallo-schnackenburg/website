@@ -3,7 +3,7 @@
 # for a pull request by its job `previews`, by the schedule below, or by hand.
 #
 #   source  the data repository (owner/name); the production repository gives the main branch of the project, any other one its own branch
-#           (database-dev: `dev`, database-staging: `staging`). The schedule uses the variable SCHEDULE_SOURCE of this repository, the production
+#           (database-dev: `dev`). The schedule uses the variable SCHEDULE_SOURCE of this repository, the production
 #           repository if it is not set (it fails every night as long as that is not in use, on purpose: so it is not forgotten).
 #   ref     `main`: the data of the main branch and the calendar.json of the branch `artifacts`; `pr/<number>`: the data of the pull request and the
 #           calendar.json it made (branch `previews`, pr/<number>/calendar.json), the address of its deployment is then put into a comment of the
@@ -24,14 +24,31 @@ on:
       ref:
         description: main, or pr/<number>
         default: main
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        default: hallo-schnackenburg/database-production
+      ref:
+        type: string
+        default: main
+      branch:
+        description: Pages branch to deploy to instead of the one the data gives (a pull request of this repository)
+        type: string
+        default: ''
+      pull_request:
+        description: Number of the pull request of this repository to put the address of the preview on
+        type: string
+        default: ''
   schedule:
     - cron: '27 23 * * *'
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
-  group: build-${{ inputs.source || vars.SCHEDULE_SOURCE || 'hallo-schnackenburg/database-production' }}-${{ inputs.ref || 'main' }}
+  group: build-${{ inputs.source || vars.SCHEDULE_SOURCE || 'hallo-schnackenburg/database-production' }}-${{ inputs.ref || 'main' }}-${{ inputs.branch }}
   cancel-in-progress: true
 
 jobs:
@@ -80,18 +97,20 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRANCH_OVERRIDE: ${{ inputs.branch }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::The secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing in this repository."
             exit 1
           fi
-          name="${SOURCE#*/}"        # database-production, database-staging, database-dev
-          env="${name#database-}"    # production, staging, dev
+          name="${SOURCE#*/}"        # database-production, database-dev
+          env="${name#database-}"    # production, dev
           if [ "$REF" = main ]; then
             if [ "$env" = production ]; then branch=main; else branch="$env"; fi
           else
             branch="pr-${REF#pr/}-$env"
           fi
+          if [ -n "$BRANCH_OVERRIDE" ]; then branch="$BRANCH_OVERRIDE"; fi
           npx --yes wrangler@4 pages deploy _site --project-name schnackenburg-website --branch "$branch" --commit-dirty=true | tee "$RUNNER_TEMP/deploy.log"
           # The address of the deployment of this branch (the same for every push); the one of this deployment if the log names no alias.
           urls=$(grep -o 'https://[A-Za-z0-9.-]*\.pages\.dev' "$RUNNER_TEMP/deploy.log" | sort -u)
@@ -124,4 +143,18 @@ jobs:
           list="repos/$SOURCE/issues/$number/comments"
           id=$(gh api "$list" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
           if [ -n "$id" ]; then gh api --method PATCH "repos/$SOURCE/issues/comments/$id" -f body="$body" > /dev/null
+          else gh api --method POST "$list" -f body="$body" > /dev/null; fi
+      # What a pull request of this repository gets: the address of its preview as a comment (the same one is updated at every push).
+      - name: Comment on the pull request of this repository
+        if: inputs.pull_request != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+          NUMBER: ${{ inputs.pull_request }}
+        run: |
+          marker='<!-- preview-code-website -->'
+          body="$marker"$'\n'"Vorschau dieses Pull Requests: $URL"
+          list="repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments"
+          id=$(gh api "$list" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
           else gh api --method POST "$list" -f body="$body" > /dev/null; fi

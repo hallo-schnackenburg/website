@@ -1,0 +1,24 @@
+# The preview of a pull request of this repository: the site made of the code of the pull request and the data of database-dev, on the
+# Pages project of dev under the branch `code-<number>`; its address is put into the pull request as a comment. It is the workflow `build`
+# (build.yml), called with the data of database-dev. Pull requests from forks get no secrets and no preview.
+
+name: preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/build.yml
+    with:
+      source: hallo-schnackenburg/database-dev
+      ref: main
+      branch: code-${{ github.event.number }}
+      pull_request: ${{ github.event.number }}
+    secrets: inherit
