@@ -111,7 +111,10 @@ jobs:
             branch="pr-${REF#pr/}-$env"
           fi
           if [ -n "$BRANCH_OVERRIDE" ]; then branch="$BRANCH_OVERRIDE"; fi
+          # A failed deployment must fail the step: without pipefail only `tee` counts. Only here: the greps below may find nothing.
+          set -o pipefail
           npx --yes wrangler@4 pages deploy _site --project-name "schnackenburg-website-$env" --branch "$branch" --commit-dirty=true | tee "$RUNNER_TEMP/deploy.log"
+          set +o pipefail
           # The address of the deployment of this branch (the same for every push); the one of this deployment if the log names no alias.
           urls=$(grep -o 'https://[A-Za-z0-9.-]*\.pages\.dev' "$RUNNER_TEMP/deploy.log" | sort -u)
           alias=$(grep -i 'alias' "$RUNNER_TEMP/deploy.log" | grep -o 'https://[A-Za-z0-9.-]*\.pages\.dev' | head -n 1)
