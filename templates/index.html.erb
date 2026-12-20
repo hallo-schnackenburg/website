@@ -3,6 +3,7 @@
   <p>Neuigkeiten, Orte, Vereine und Termine aus Schnackenburg, Gummern, Holtorf und Kapern.</p>
 </section>
 
+<% if data.contents.any? -%>
 <section>
   <h2>Neu</h2>
   <div class="cards">
@@ -11,7 +12,9 @@
 <% end -%>
   </div>
 </section>
+<% end -%>
 
+<% if data.folders.any? -%>
 <section>
   <h2>Themen</h2>
   <ul class="topics">
@@ -20,3 +23,4 @@
 <% end -%>
   </ul>
 </section>
+<% end -%>

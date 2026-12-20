@@ -17,8 +17,6 @@ module Website
 
     attr_reader :generated, :events
 
-    def self.from_database(path) = new(Database.new(path).calendar_data)
-
     def initialize(json)
       @generated = json["generated"].to_s
       @events = Array(json["events"]).map do |e|

@@ -1,26 +1,25 @@
 #!/usr/bin/env ruby
-# Builds the site, serves _site/ locally and rebuilds whenever templates,
-# assets, lib or the data repo change (polling, no extra gems).
+# Makes entries.sqlite from the local data, builds the site, serves _site/ locally and rebuilds when templates, assets, lib or the data change
+# (polling, no extra gems).
+#   bin/serve [ref]   ref: a branch, tag, commit or pull request (pr/12) of the data repo, instead of its checkout (bin/data)
 require "bundler/setup"
 require "rbconfig"
 require "webrick"
 require_relative "../lib/website"
 
-# bin/serve [ref]: the data of a branch, tag, commit or pull request (pr/12) of the data repo instead of its checkout
-if (ref = ARGV.shift)
-  system(File.expand_path("data", __dir__), ref) or abort("No data for #{ref}.")
-  ENV["CONTENTS_DIR"] = File.expand_path("../tmp/data", __dir__)
-end
+ENV["CONTENTS_REF"] = ARGV.shift if ARGV.first
 
 config = Website::Config.new
 port   = Integer(ENV.fetch("PORT", 4000))
+data   = File.expand_path("data", __dir__)
 build  = File.expand_path("build", __dir__)
+source = File.expand_path(ENV.fetch("CONTENTS_DIR", File.join(Website::ROOT, "..", "database", "dev")))
 watch  = [
   File.join(Website::ROOT, "{templates,assets,lib}", "**", "*"),
-  File.join(config.data_dir, "{folders,contents,entities,objects}", "**", "*.yaml")
+  File.join(source, "{folders,contents,entities,objects}", "**", "*.yaml")
 ]
 
-rebuild = -> { system(RbConfig.ruby, build) || warn("Build failed, still serving the last good version.") }
+rebuild = -> { (system(data) && system(RbConfig.ruby, build)) || warn("Build failed, still serving the last good version.") }
 signature = -> { Dir[*watch].filter_map { |f| [f, File.mtime(f).to_f] if File.file?(f) }.hash }
 
 rebuild.call

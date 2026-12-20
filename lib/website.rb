@@ -4,7 +4,7 @@ require "erb"
 require "fileutils"
 require "json"
 require "set"
-require "yaml"
+require "time"
 require "kramdown"
 require "kramdown-parser-gfm"
 require_relative "calendar"
@@ -35,19 +35,19 @@ module Website
   DIRECTORY_PATH = "verzeichnis".freeze
 
   class Config
-    attr_reader :data_dir, :out_dir, :base_url, :files_base_url, :site_name, :database_file, :noindex
+    attr_reader :out_dir, :base_url, :files_base_url, :site_name, :database_file, :noindex, :analytics_token
 
     def initialize(env = ENV)
-      @data_dir       = File.expand_path(env.fetch("CONTENTS_DIR", "../database/dev"), ROOT)
       @out_dir        = File.join(ROOT, "_site")
       @base_url       = env.fetch("BASE_URL", "https://schnackenburg.de").chomp("/")
       files_base_url = env["FILES_BASE_URL"].to_s.strip
       abort "FILES_BASE_URL is not set: the public base URL of the object storage (https://<bucket>.<endpoint host>). Images are only taken from there." if files_base_url.empty?
       @files_base_url = files_base_url.chomp("/")
       @site_name      = env.fetch("SITE_NAME", "Schnackenburg")
-      # entries.sqlite of the branch `artifacts` of the data repo (bin/data makes one from the local data): the calendar is made of its dates.
+      # entries.sqlite of the branch `artifacts` of the data repo (bin/data makes one from the local data): everything on the site is made of it.
       @database_file  = File.expand_path(env.fetch("DATABASE_FILE", File.join("tmp", "entries.sqlite")), ROOT)
       @noindex        = env["NOINDEX"] == "1" # test deployments: not for search engines
+      @analytics_token = env["WEB_ANALYTICS_TOKEN"].to_s[/\A\h{32}\z/] # Cloudflare Web Analytics (no cookies); none: nothing is counted
     end
   end
 
@@ -61,17 +61,17 @@ module Website
     end
   end
 
-  # Loads the data repo and derives everything the views need:
+  # Takes the entries of the database and derives everything the views need:
   # URLs, backlinks, excerpts, image URLs. Nothing here is stored back.
   class Data
     attr_reader :config, :folders, :contents, :entities, :objects
     attr_accessor :calendar
 
-    def initialize(config)
+    def initialize(config, records, now: Time.now)
       @config = config
-      @by_id = {}
-      @used_paths = Set.new([DIRECTORY_PATH, "assets"])
-      load_records
+      @by_id = records.to_h { |record| [record["id"], record.merge("backlinks" => [])] }
+      @used_paths = Set.new([DIRECTORY_PATH, "assets", "kalender"])
+      sort_records(now)
       assign_urls
       link_backlinks
     end
@@ -115,7 +115,7 @@ module Website
                   .join(" ")
                   .gsub(/!\[[^\]]*\]\([^)]*\)/, "")
                   .gsub(/\[([^\]]*)\]\([^)]*\)/, '\1')
-                  .gsub(/[*_`>]+/, "")
+                  .gsub(/[*_`>]+|~~/, "")
                   .gsub(/\s+/, " ").strip
       return plain if plain.length <= length
       plain[0, length].sub(/\s+\S*\z/, "") + " …"
@@ -131,26 +131,23 @@ module Website
 
     private
 
-    def load_records
-      files = Dir[File.join(config.data_dir, "{folders,contents,entities,objects}", "**", "*.yaml")]
-      raise "No data found in #{config.data_dir} (set CONTENTS_DIR)" if files.empty?
-
-      files.each do |path|
-        record = YAML.safe_load(File.read(path), permitted_classes: [Date, Time])
-        next unless record.is_a?(Hash) && record["id"]
-        record["backlinks"] = []
-        @by_id[record["id"]] = record
-      end
-
+    def sort_records(now)
       all = @by_id.values
       @folders  = all.select { |r| r["type"] == "folder" && r["of"] == "content" }
-      @contents = all.select { |r| r["type"] == "content" }
-                     .sort_by { |c| [c["published"] || Date.new(0), c["title"].to_s] }.reverse
+      # A content is on the site from the moment it is published.
+      @contents = all.select { |r| r["type"] == "content" && (at = moment(r["published_at"])) && at <= now && r["published"] = Date.parse(r["published_at"][0, 10]) }
+                     .sort_by { |c| [moment(c["published_at"]), c["title"].to_s] }.reverse
       @entities = all.select { |r| ENTITY_TYPES.key?(r["type"]) }
       @objects  = all.select { |r| r["type"] == "object" }
 
       @folders.select! { |f| contents_in(f).any? }
       @folders.sort_by! { |f| f["name"].to_s.downcase }
+    end
+
+    def moment(text)
+      Time.iso8601(text.to_s)
+    rescue ArgumentError
+      nil
     end
 
     def assign_urls
@@ -369,8 +366,9 @@ module Website
 
     def call
       started = Time.now
-      @data = Data.new(@config)
-      @data.calendar = Calendar.from_database(@config.database_file)
+      database = Database.new(@config.database_file)
+      @data = Data.new(@config, database.records)
+      @data.calendar = Calendar.new(database.calendar_data)
       @tmp  = "#{@config.out_dir}.tmp"
       FileUtils.rm_rf(@tmp)
       FileUtils.mkdir_p(@tmp)
@@ -409,7 +407,7 @@ module Website
 
       FileUtils.rm_rf(@config.out_dir)
       FileUtils.mv(@tmp, @config.out_dir)
-      puts format("Built %d pages from %s in %.2fs", @pages.size, @config.data_dir, Time.now - started)
+      puts format("Built %d pages from %s in %.2fs", @pages.size, @config.database_file, Time.now - started)
     end
 
     private

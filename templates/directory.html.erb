@@ -1,4 +1,7 @@
 <h1>Verzeichnis</h1>
+<% if data.entities.empty? -%>
+<p>Keine Einträge.</p>
+<% end -%>
 <% Website::ENTITY_TYPES.each do |type, t| entities = data.entities_of(type); next if entities.empty? -%>
 <section>
   <h2><a href="/verzeichnis/<%= t[:path] %>/"><%= t[:many] %></a></h2>

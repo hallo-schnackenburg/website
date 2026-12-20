@@ -1,17 +1,16 @@
-# Builds the website from the data of a data repository and the dates of its database (entries.sqlite, branch `artifacts`), and publishes it on Cloudflare Pages (project
+# Builds the website from the database of a data repository (entries.sqlite, branch `artifacts`) and publishes it on Cloudflare Pages (project
 # schnackenburg-website-production, for the other environments schnackenburg-website-dev, ...). Started by the job `artifacts` of the data repository when its database changed (the editor's consumers.yaml),
 # for a pull request by its job `previews`, by the schedule below, or by hand.
 #
 #   source  the data repository (owner/name); every one has its Pages project of its own (database-production: schnackenburg-website-production, database-dev:
 #           schnackenburg-website-dev), whose main branch is the site. The schedule uses the variable SCHEDULE_SOURCE of this repository, the production
-#           repository if it is not set (it fails every night as long as that is not in use, on purpose: so it is not forgotten).
-#   ref     `main`: the data of the main branch and the entries.sqlite of the branch `artifacts`; `pr/<number>`: the data of the pull request and the
-#           entries.sqlite it made (branch `previews`, pr/<number>/entries.sqlite), the address of its deployment is then put into a comment of the
+#           repository if it is not set.
+#   ref     `main`: the entries.sqlite of the branch `artifacts`; `pr/<number>`: the entries.sqlite the pull request made (branch `previews`, pr/<number>/entries.sqlite), the address of its deployment is then put into a comment of the
 #           pull request
 #
 # The calendar is cut at the day of the build, so the site is made again every night. Only the production site is for search engines.
-# Needs the secrets CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the variable FILES_BASE_URL (the public address of the
-# object storage, https://<bucket>.<endpoint host>); optionally the variable BASE_URL (the address of the site).
+# Needs the secrets CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit) and CLOUDFLARE_ACCOUNT_ID; optionally the variable BASE_URL
+# (the address of the site). The pictures come from the bucket of the environment.
 
 name: build
 
@@ -64,19 +63,15 @@ jobs:
         with:
           ruby-version: '3.3'
           bundler-cache: true
-      - name: Get the data
+      - name: Get entries.sqlite
         run: |
           # git, not raw.githubusercontent.com: that is cached for minutes
           url="https://github.com/$SOURCE.git"
           case "$REF" in
             main)
-              git clone --quiet --depth 1 --branch main "$url" "$RUNNER_TEMP/data"
               git clone --quiet --depth 1 --branch artifacts "$url" "$RUNNER_TEMP/artifacts"
               database="$RUNNER_TEMP/artifacts/entries.sqlite" ;;
             pr/*)
-              git clone --quiet --depth 1 "$url" "$RUNNER_TEMP/data"
-              git -C "$RUNNER_TEMP/data" fetch --quiet --depth 1 origin "pull/${REF#pr/}/head"
-              git -C "$RUNNER_TEMP/data" checkout --quiet FETCH_HEAD
               git clone --quiet --depth 1 --branch previews "$url" "$RUNNER_TEMP/artifacts"
               database="$RUNNER_TEMP/artifacts/$REF/entries.sqlite" ;;
             *) echo "::error::ref must be main or pr/<number>"; exit 1 ;;
@@ -85,12 +80,20 @@ jobs:
           cp "$database" tmp/entries.sqlite
       - name: Build
         env:
-          CONTENTS_DIR: ${{ runner.temp }}/data
-          FILES_BASE_URL: ${{ vars.FILES_BASE_URL }}
-          BASE_URL: ${{ vars.BASE_URL || 'https://schnackenburg-website-production.pages.dev' }}
+          BASE_URL: ${{ vars.BASE_URL || 'https://neu.schnackenburg.de' }}
+          WEB_ANALYTICS_TOKEN: ${{ vars.WEB_ANALYTICS_TOKEN }}
+          PREVIEW: ${{ (inputs.branch != '' || (inputs.ref != '' && inputs.ref != 'main')) && 'yes' || '' }}
         run: |
-          # Test deployments (everything but the production data) are not for search engines.
-          if [ "${SOURCE#*/}" != database-production ]; then export NOINDEX=1; fi
+          # Not for search engines: the test deployments (everything but the production data), and for now the production site too, as long as
+          # the WordPress site at schnackenburg.de is the official one (this site is at neu.schnackenburg.de until it replaces it).
+          export NOINDEX=1
+          if [ "${SOURCE#*/}" = database-dev ]; then export BASE_URL=https://neu.dev.schnackenburg.de; fi
+          # The bucket of this environment: schnackenburg-database-production, schnackenburg-database-dev.
+          export FILES_BASE_URL="https://schnackenburg-${SOURCE#*/}.nbg1.your-objectstorage.com"
+          # Page views are counted (Cloudflare Web Analytics, no cookies) on the production site only, never in a preview; the token is the
+          # repository variable bin/infra apply sets (infra.yaml `analytics`).
+          if [ "${SOURCE#*/}" != database-production ] || [ -n "$PREVIEW" ]; then WEB_ANALYTICS_TOKEN=; fi
+          export WEB_ANALYTICS_TOKEN
           bin/build
       - name: Publish
         id: deploy

@@ -16,7 +16,7 @@ if [ -n "$ref" ]; then
   esac
   rev="$(git -C "$data" rev-parse --verify --quiet "origin/$ref^{commit}" || git -C "$data" rev-parse --verify --quiet "$ref^{commit}")" \
     || { echo "CONTENTS_REF: no branch, tag, commit or pull request '$ref' in $data" >&2; exit 1; }
-  checkout="$root/tmp/data" # the whole tree: bin/serve and bin/build then read the pages from there too
+  checkout="$root/tmp/data"
   rm -rf "$checkout"
   mkdir -p "$checkout"
   git -C "$data" archive "$rev" folders contents entities objects | tar -x -C "$checkout"

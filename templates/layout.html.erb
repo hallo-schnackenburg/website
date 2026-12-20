@@ -45,7 +45,7 @@
   </main>
   <footer class="site-footer">
     <div class="wrap">
-      <p>Demo, generiert aus <code>database-dev</code> am <%= date_de(Website.berlin_today) %>.</p>
+      <p>Demo, generiert am <%= date_de(Website.berlin_today) %>.</p>
     </div>
   </footer>
   <script>
@@ -54,5 +54,8 @@
       if (compare) compare.style.setProperty("--pos", event.target.value + "%");
     });
   </script>
+<% if config.analytics_token -%>
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "<%= config.analytics_token %>"}'></script>
+<% end -%>
 </body>
 </html>

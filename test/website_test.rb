@@ -1,0 +1,88 @@
+require "minitest/autorun"
+require "sqlite3"
+require "stringio"
+require "tmpdir"
+require_relative "../lib/website"
+
+class WebsiteTest < Minitest::Test
+  NOW = Time.iso8601("2026-12-20T12:00:00+01:00")
+  FOLDER  = { "id" => "f1", "type" => "folder", "of" => "content", "name" => "Natur" }.freeze
+  CONTENT = { "id" => "c1", "type" => "content", "title" => "Die Elbe", "parent" => "f1", "published_at" => "2026-05-03T00:00:00+02:00", "about" => ["p1"], "text" => { "body" => "Ein *Fluss*." } }.freeze
+  PLACE   = { "id" => "p1", "type" => "place", "kind" => "locality", "subtype" => "city", "name" => "Schnackenburg" }.freeze
+
+  def config(dir, database = "entries.sqlite")
+    config = Website::Config.new("FILES_BASE_URL" => "https://files.test", "DATABASE_FILE" => File.join(dir, database))
+    config.instance_variable_set(:@out_dir, File.join(dir, "_site"))
+    config
+  end
+
+  def database(dir, records, version: 2)
+    path = File.join(dir, "entries.sqlite")
+    db = SQLite3::Database.new(path)
+    db.execute_batch("CREATE TABLE entries (id TEXT, type TEXT, data TEXT); CREATE TABLE dates (title TEXT, start TEXT, data TEXT); CREATE TABLE meta (key TEXT, value TEXT); PRAGMA user_version = #{version};")
+    records.each { |record| db.execute("INSERT INTO entries VALUES (?, ?, ?)", [record["id"], record["type"].split(":").first, JSON.generate(record)]) }
+    db.close
+  end
+
+  # The pages of a site made of these entries: path to HTML.
+  def site(records)
+    Dir.mktmpdir do |dir|
+      database(dir, records)
+      capture_io { Website::Builder.new(config(dir)).call }
+      Dir[File.join(dir, "_site", "**", "*.html")].to_h { |file| [file.delete_prefix(File.join(dir, "_site")), File.read(file)] }
+    end
+  end
+
+  def data(records) = Website::Data.new(config("/tmp"), records, now: NOW)
+
+  def test_a_database_without_entries_gives_a_site_without_entries
+    pages = site([])
+    assert_equal %w[/404.html /index.html /kalender/index.html /verzeichnis/index.html], pages.keys.sort
+    refute_includes pages["/index.html"], "<h2>"
+    assert_includes pages["/verzeichnis/index.html"], "Keine Einträge."
+  end
+
+  def test_the_pages_of_a_content_its_folder_and_what_it_is_about
+    pages = site([FOLDER, CONTENT, PLACE])
+    assert_includes pages["/natur/die-elbe/index.html"], "Ein <em>Fluss</em>."
+    assert_includes pages["/natur/die-elbe/index.html"], "3. Mai 2026"
+    assert_includes pages["/verzeichnis/orte/schnackenburg/index.html"], "Die Elbe"
+  end
+
+  def test_an_entry_with_a_subtype_is_there_by_its_type
+    Dir.mktmpdir do |dir|
+      database(dir, [PLACE.merge("type" => "place:locality:city")])
+      assert_equal %w[place], Website::Database.new(File.join(dir, "entries.sqlite")).records.map { |r| r["type"] }
+    end
+  end
+
+  def test_a_content_is_there_from_the_moment_it_is_published_the_newest_first
+    at = ->(id, moment) { CONTENT.merge("id" => id, "title" => id, "published_at" => moment) }
+    contents = data([at.("old", "2026-12-20T10:00:00+01:00"), at.("later", "2026-12-20T12:00:01+01:00"), at.("new", "2026-12-20T12:00:00+01:00"), at.("none", nil), at.("odd", "bald")]).contents
+    assert_equal %w[new old], contents.map { |c| c["id"] }
+  end
+
+  def test_an_excerpt_has_no_marks_of_the_text
+    content = CONTENT.merge("text" => { "body" => "Nicht um ~~17:00 Uhr~~, sondern um **18:00 Uhr**, siehe [hier](https://x.de)." })
+    assert_equal "Nicht um 17:00 Uhr, sondern um 18:00 Uhr, siehe hier.", data([]).excerpt(content)
+  end
+
+  def test_another_version_of_the_database_is_an_error
+    Dir.mktmpdir do |dir|
+      database(dir, [], version: 3)
+      error = assert_raises(RuntimeError) { Website::Builder.new(config(dir)).call }
+      assert_includes error.message, "version 3"
+    end
+  end
+  def test_page_views_are_counted_only_with_a_token
+    pages = Dir.mktmpdir do |dir|
+      database(dir, [])
+      config = Website::Config.new("FILES_BASE_URL" => "https://files.test", "DATABASE_FILE" => File.join(dir, "entries.sqlite"), "WEB_ANALYTICS_TOKEN" => "0123456789abcdef0123456789abcdef")
+      config.instance_variable_set(:@out_dir, File.join(dir, "_site"))
+      capture_io { Website::Builder.new(config).call }
+      Dir[File.join(dir, "_site", "**", "*.html")].to_h { |file| [file.delete_prefix(File.join(dir, "_site")), File.read(file)] }
+    end
+    assert_includes pages["/index.html"], %(data-cf-beacon='{"token": "0123456789abcdef0123456789abcdef"}')
+    refute_includes site([])["/index.html"], "cloudflareinsights"
+  end
+end
