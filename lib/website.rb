@@ -321,6 +321,34 @@ module Website
       "#{date.day}. #{MONTHS[date.month - 1]} #{date.year}"
     end
 
+    # A date of the data (EDTF) for people: "14. Juli 1888", "Juli 1888", "um 1888" (1888~), "vermutlich 1888" (1888?), "1880er" (188X),
+    # "18. Jahrhundert" (17XX), "1960–1969" (1960/1969). What cannot be read is shown as it is.
+    def edtf_de(text)
+      ends = text.to_s.split("/").map { |part| edtf_moment(part) }
+      return text.to_s if ends.empty? || ends.size > 2 || ends.include?(nil)
+      ends.join(ends.any? { |part| part.include?(" ") } ? " – " : "–")
+    end
+
+    def edtf_moment(text)
+      year, month, day, mark = text.match(/\A(\d{4}|\d{3}X|\d{2}XX)(?:-(\d\d|XX)(?:-(\d\d|XX))?)?([?~%])?\z/)&.captures
+      return unless year
+      words = year.end_with?("XX") ? "#{year[0, 2].to_i + 1}. Jahrhundert" : year.sub(/X\z/, "0er")
+      if month && month != "XX" && (name = MONTHS[month.to_i - 1])
+        words = "#{name} #{words}"
+        words = "#{day.to_i}. #{words}" if day && day != "XX"
+      end
+      "#{{ "~" => "um ", "?" => "vermutlich ", "%" => "vermutlich um " }[mark]}#{words}"
+    end
+
+    # When an entry was: the life of a person with its places, and an event of which the day is not known. Label to [date, place].
+    def moments(entity)
+      case entity["type"]
+      when "person" then { "Geboren" => [entity["born"], data[entity["born_in"]]], "Gestorben" => [entity["died"], data[entity["died_in"]]] }
+      when "event"  then { "Datum" => [entity["date"], nil] }
+      else {}
+      end.select { |_, parts| parts.any? }
+    end
+
     # "Fr., 17. Juli", "Fr., 17. – So., 19. Juli", "Do., 30. Juli – So., 2. August": the days of a date of the calendar.
     def days_de(entry)
       first = Calendar.day(entry.start)

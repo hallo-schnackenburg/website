@@ -1,6 +1,14 @@
 <% t = Website::ENTITY_TYPES[entity["type"]] -%>
 <p class="meta"><a href="/verzeichnis/">Verzeichnis</a> · <a href="/verzeichnis/<%= t[:path] %>/"><%= t[:many] %></a></p>
 <h1><%= h entity["name"] %></h1>
+<% if (found = moments(entity)).any? -%>
+<dl class="facts">
+<%   found.each do |label, (date, place)| -%>
+  <dt><%= label %></dt>
+  <dd><%= h edtf_de(date) if date %><%= ", " if date && place %><% if place %><a href="<%= place["url"] %>"><%= h place["name"] %></a><% end %></dd>
+<%   end -%>
+</dl>
+<% end -%>
 <% if entity["description"] -%>
 <div class="prose">
 <%= markdown(entity["description"]) %>

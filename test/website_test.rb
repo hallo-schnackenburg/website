@@ -115,4 +115,22 @@ class WebsiteTest < Minitest::Test
     assert_includes renamed.keys, "/natur/der-strom-qzkcj0/index.html"
     assert_match %r{<script type="module" src="/assets/moved\.js\?v=\d+">}, renamed["/404.html"]
   end
+
+  def test_a_person_shows_the_dates_of_the_life_and_an_event_its_inexact_date
+    person = { "id" => "a1", "type" => "person", "name" => "Anna", "born" => "1888~", "born_in" => "p1", "died" => "1963-07-14", "died_in" => "weg" }
+    event  = { "id" => "e1", "type" => "event", "name" => "Brand", "date" => "17XX" }
+    pages  = site([PLACE, person, person.merge("id" => "a2", "name" => "Berta", "born" => nil, "died" => nil, "died_in" => nil), event, event.merge("id" => "e2", "name" => "Fest", "date" => nil)])
+    facts  = ->(path) { pages.fetch(path)[%r{<dl class="facts">.*?</dl>}m]&.gsub(/<[^>]+>/, " ")&.split&.join(" ") }
+    assert_equal "Geboren um 1888, Schnackenburg Gestorben 14. Juli 1963", facts.("/verzeichnis/personen/anna-a1/index.html")
+    assert_includes pages["/verzeichnis/personen/anna-a1/index.html"], '<a href="/verzeichnis/orte/schnackenburg-p1/">Schnackenburg</a>'
+    assert_equal "Geboren Schnackenburg", facts.("/verzeichnis/personen/berta-a2/index.html")
+    assert_equal "Datum 18. Jahrhundert", facts.(pages.keys.find { |path| path.include?("/brand-") })
+    assert_nil facts.(pages.keys.find { |path| path.include?("/fest-") })
+  end
+
+  def test_the_dates_of_the_data_are_written_for_people
+    view = Website::View.new(data([]), {})
+    { "1963" => "1963", "1963-07" => "Juli 1963", "1963-07-14" => "14. Juli 1963", "188X" => "1880er", "1888?" => "vermutlich 1888", "1888%" => "vermutlich um 1888", "1888-XX-XX" => "1888",
+      "1960/1969" => "1960–1969", "1960-05/1969" => "Mai 1960 – 1969", "bald" => "bald" }.each { |date, words| assert_equal words, view.edtf_de(date) }
+  end
 end
