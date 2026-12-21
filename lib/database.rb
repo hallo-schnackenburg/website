@@ -7,7 +7,7 @@ module Website
   # a site without entries.
   class Database
     # The form of entries.sqlite this reads (core/scripts/sqlite-write.ts, SQLITE_VERSION): another one is an error, not a guess.
-    VERSION = 2
+    VERSION = 3
 
     def initialize(path)
       raise "#{path} does not exist: make it with bin/data (or set DATABASE_FILE)" unless File.exist?(path)

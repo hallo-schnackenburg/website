@@ -16,7 +16,7 @@ class WebsiteTest < Minitest::Test
     config
   end
 
-  def database(dir, records, version: 2)
+  def database(dir, records, version: 3)
     path = File.join(dir, "entries.sqlite")
     db = SQLite3::Database.new(path)
     db.execute_batch("CREATE TABLE entries (id TEXT, type TEXT, data TEXT); CREATE TABLE dates (title TEXT, start TEXT, data TEXT); CREATE TABLE meta (key TEXT, value TEXT); PRAGMA user_version = #{version};")
@@ -69,7 +69,7 @@ class WebsiteTest < Minitest::Test
 
   def test_another_version_of_the_database_is_an_error
     Dir.mktmpdir do |dir|
-      database(dir, [], version: 3)
+      database(dir, [], version: 2)
       error = assert_raises(RuntimeError) { Website::Builder.new(config(dir)).call }
       assert_includes error.message, "version 3"
     end
