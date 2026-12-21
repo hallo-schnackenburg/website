@@ -44,9 +44,9 @@ class WebsiteTest < Minitest::Test
 
   def test_the_pages_of_a_content_its_folder_and_what_it_is_about
     pages = site([FOLDER, CONTENT, PLACE])
-    assert_includes pages["/natur/die-elbe/index.html"], "Ein <em>Fluss</em>."
-    assert_includes pages["/natur/die-elbe/index.html"], "3. Mai 2026"
-    assert_includes pages["/verzeichnis/orte/schnackenburg/index.html"], "Die Elbe"
+    assert_includes pages["/natur/die-elbe-c1/index.html"], "Ein <em>Fluss</em>."
+    assert_includes pages["/natur/die-elbe-c1/index.html"], "3. Mai 2026"
+    assert_includes pages["/verzeichnis/orte/schnackenburg-p1/index.html"], "Die Elbe"
   end
 
   def test_an_entry_with_a_subtype_is_there_by_its_type
@@ -101,5 +101,18 @@ class WebsiteTest < Minitest::Test
 
   def test_an_unknown_environment_is_an_error
     assert_raises(SystemExit) { capture_io { Website::Config.new("FILES_BASE_URL" => "https://files.test", "ENVIRONMENT" => "prod") } }
+  end
+
+  def test_the_address_of_an_entry_ends_with_its_id_and_the_404_page_finds_it_after_a_new_name
+    natur   = { "id" => "01m8yrf2vb077ahsk470pdsht0", "type" => "folder", "of" => "content", "name" => "Natur" }
+    content = CONTENT.merge("id" => "01m8yrf2vb0r3jpzpcsqqzkcj0", "parent" => natur["id"])
+    place   = PLACE.merge("id" => "01m8yrf2vaamnzbwgg7qd9dxkd")
+    pages = site([natur, content, place])
+    assert_includes pages.keys, "/natur/index.html"
+    assert_includes pages.keys, "/natur/die-elbe-qzkcj0/index.html"
+    assert_includes pages.keys, "/verzeichnis/orte/schnackenburg-d9dxkd/index.html"
+    renamed = site([natur, content.merge("title" => "Der Strom"), place])
+    assert_includes renamed.keys, "/natur/der-strom-qzkcj0/index.html"
+    assert_match %r{<script type="module" src="/assets/moved\.js\?v=\d+">}, renamed["/404.html"]
   end
 end

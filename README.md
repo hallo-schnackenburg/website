@@ -31,7 +31,7 @@ Locally, `bin/data` makes `tmp/entries.sqlite` from the local data (`EDITOR_DIR`
 
 Layout:
 
-- `lib/website.rb` – URLs (slugs derived from titles and names), markdown, build
+- `lib/website.rb` – URLs (slugs derived from titles and names, with the end of the id for contents and entries of the directory, so that `assets/moved.js` on the 404 page finds a renamed one; a folder has only its name), markdown, build
 - `lib/calendar.rb`, `lib/database.rb` – what is read of the database, the dates, ICS feed
 - `templates/` – ERB templates; `layout.html.erb` wraps every page, `_*.html.erb` are partials
 - `assets/style.css` – all styling; variables at the top

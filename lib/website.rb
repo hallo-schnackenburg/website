@@ -164,15 +164,21 @@ module Website
         folder = self[content["parent"]]
         prefix = folder && folder["path"] ? folder["path"] : "inhalte"
         content["folder"] = folder if folder && folder["url"]
-        content["path"]   = unique_path(prefix, content["title"], content["id"])
+        content["path"]   = "#{prefix}/#{lasting_slug(content["title"], content["id"])}"
         content["url"]    = "/#{content["path"]}/"
       end
 
       entities.each do |entity|
         prefix = "#{DIRECTORY_PATH}/#{ENTITY_TYPES[entity["type"]][:path]}"
-        entity["path"] = unique_path(prefix, entity["name"], entity["id"])
+        entity["path"] = "#{prefix}/#{lasting_slug(entity["name"], entity["id"])}"
         entity["url"]  = "/#{entity["path"]}/"
       end
+    end
+
+    # The name for people, and the end of the id: with it the old address of an entry that was renamed or moved is found again (assets/moved.js).
+    def lasting_slug(text, id)
+      slug = Slug.call(text)
+      slug.empty? ? id : "#{slug}-#{id.chars.last(6).join}"
     end
 
     def unique_path(prefix, text, id)
@@ -402,6 +408,7 @@ module Website
       page("/kalender/", "calendar", title: "Kalender", today: Website.berlin_today,
            description: "Veranstaltungen in #{@config.site_name}: die nächsten Termine.")
       write("kalender.ics", @data.calendar.ics(@data, @config.base_url, @config.site_name))
+      write("addresses.json", JSON.generate((@data.contents + @data.entities).to_h { |record| [record["id"], record["url"]] }))
       page("/404.html", "not_found", title: "Seite nicht gefunden", file: "404.html", sitemap: false)
 
       write("sitemap.xml", sitemap)
