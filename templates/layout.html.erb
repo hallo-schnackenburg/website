@@ -23,6 +23,8 @@
 <% if data.calendar -%>
   <link rel="alternate" type="text/calendar" title="Kalender" href="/kalender.ics">
 <% end -%>
+  <link rel="icon" type="image/svg+xml" href="<%= asset("shared/icons/#{config.icon}.svg") %>">
+  <link rel="apple-touch-icon" href="<%= asset("shared/icons/#{config.icon}.png") %>">
   <link rel="stylesheet" href="<%= asset("style.css") %>">
 </head>
 <body class="page-<%= page[:template] %>">

@@ -85,4 +85,21 @@ class WebsiteTest < Minitest::Test
     assert_includes pages["/index.html"], %(data-cf-beacon='{"token": "0123456789abcdef0123456789abcdef"}')
     refute_includes site([])["/index.html"], "cloudflareinsights"
   end
+
+  def test_favicon_has_the_colour_of_the_environment
+    { {} => "website-local", { "ENVIRONMENT" => "dev" } => "website-dev", { "ENVIRONMENT" => "production" } => "website" }.each do |env, icon|
+      page = Dir.mktmpdir do |dir|
+        database(dir, [])
+        config = Website::Config.new({ "FILES_BASE_URL" => "https://files.test", "DATABASE_FILE" => File.join(dir, "entries.sqlite") }.merge(env))
+        config.instance_variable_set(:@out_dir, File.join(dir, "_site"))
+        capture_io { Website::Builder.new(config).call }
+        File.read(File.join(dir, "_site", "index.html"))
+      end
+      assert_match %r{<link rel="icon" type="image/svg\+xml" href="/assets/shared/icons/#{icon}\.svg\?v=\d+">}, page
+    end
+  end
+
+  def test_an_unknown_environment_is_an_error
+    assert_raises(SystemExit) { capture_io { Website::Config.new("FILES_BASE_URL" => "https://files.test", "ENVIRONMENT" => "prod") } }
+  end
 end

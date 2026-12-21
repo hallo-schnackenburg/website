@@ -35,7 +35,7 @@ module Website
   DIRECTORY_PATH = "verzeichnis".freeze
 
   class Config
-    attr_reader :out_dir, :base_url, :files_base_url, :site_name, :database_file, :noindex, :analytics_token
+    attr_reader :out_dir, :base_url, :files_base_url, :site_name, :database_file, :noindex, :icon, :analytics_token
 
     def initialize(env = ENV)
       @out_dir        = File.join(ROOT, "_site")
@@ -47,6 +47,10 @@ module Website
       # entries.sqlite of the branch `artifacts` of the data repo (bin/data makes one from the local data): everything on the site is made of it.
       @database_file  = File.expand_path(env.fetch("DATABASE_FILE", File.join("tmp", "entries.sqlite")), ROOT)
       @noindex        = env["NOINDEX"] == "1" # test deployments: not for search engines
+      # Where the site runs: production, dev or test (the build workflow says it); nothing said is the own machine. It has its own colour of icon.
+      environment = env.fetch("ENVIRONMENT", "local")
+      abort "ENVIRONMENT is #{environment}, but must be local, dev, test or production." unless %w[local dev test production].include?(environment)
+      @icon = environment == "production" ? "website" : "website-#{environment}"
       @analytics_token = env["WEB_ANALYTICS_TOKEN"].to_s[/\A\h{32}\z/] # Cloudflare Web Analytics (no cookies); none: nothing is counted
     end
   end

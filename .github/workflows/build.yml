@@ -91,6 +91,9 @@ jobs:
           # Not for search engines: the test deployments (everything but the production data), and for now the production site too, as long as
           # the WordPress site at schnackenburg.de is the official one (this site is at neu.schnackenburg.de until it replaces it).
           export NOINDEX=1
+          # The colour of the icon in the tab: green only for the production site itself, a preview has the one of dev.
+          export ENVIRONMENT="${SOURCE#*/database-}"
+          if [ -n "$PREVIEW" ]; then ENVIRONMENT=dev; fi
           if [ "${SOURCE#*/}" = database-dev ]; then export BASE_URL=https://neu.dev.schnackenburg.de; fi
           # The bucket of this environment: schnackenburg-database-production, schnackenburg-database-dev.
           export FILES_BASE_URL="https://schnackenburg-${SOURCE#*/}.nbg1.your-objectstorage.com"

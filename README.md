@@ -19,6 +19,7 @@ Settings (environment variables):
 | `FILES_BASE_URL` | – (required) | public base URL of the object storage, `https://<bucket>.<endpoint host>`, e.g. `https://schnackenburg-database-dev.nbg1.your-objectstorage.com`; all images come from there, the build stops without it |
 | `DATABASE_FILE`  | `tmp/entries.sqlite` | `entries.sqlite` of the data repo (see below): everything on the site is made of it |
 | `NOINDEX`        | –                          | `1`: not for search engines (meta tag, `robots.txt`, `_headers`); the build workflow sets it always, the production data included, until the site replaces the WordPress site at schnackenburg.de (it is at neu.schnackenburg.de until then) |
+| `ENVIRONMENT` | `local` | `production`, `dev` or `test`: the colour of the icon in the tab; the build workflow sets it (a preview is `dev`) |
 | `WEB_ANALYTICS_TOKEN` | –                     | the token of the site at Cloudflare Web Analytics: the pages count their views (no cookies); the build workflow takes it from the repository variable WEB_ANALYTICS_TOKEN (set by `bin/infra apply`), for the production site only |
 | `PORT`           | `4000`                     | local server port |
 
