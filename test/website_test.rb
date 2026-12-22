@@ -16,7 +16,7 @@ class WebsiteTest < Minitest::Test
     config
   end
 
-  def database(dir, records, version: 3)
+  def database(dir, records, version: 4)
     path = File.join(dir, "entries.sqlite")
     db = SQLite3::Database.new(path)
     db.execute_batch("CREATE TABLE entries (id TEXT, type TEXT, data TEXT); CREATE TABLE dates (title TEXT, start TEXT, data TEXT); CREATE TABLE meta (key TEXT, value TEXT); PRAGMA user_version = #{version};")
@@ -71,7 +71,7 @@ class WebsiteTest < Minitest::Test
     Dir.mktmpdir do |dir|
       database(dir, [], version: 2)
       error = assert_raises(RuntimeError) { Website::Builder.new(config(dir)).call }
-      assert_includes error.message, "version 3"
+      assert_includes error.message, "version 4"
     end
   end
   def test_page_views_are_counted_only_with_a_token
