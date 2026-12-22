@@ -340,11 +340,13 @@ module Website
       "#{{ "~" => "um ", "?" => "vermutlich ", "%" => "vermutlich um " }[mark]}#{words}"
     end
 
-    # When an entry was: the life of a person with its places, and an event of which the day is not known. Label to [date, place].
+    # When an entry was: the life of a person with its places, and the dates of an event of which the day is not known (those with a day are in the calendar). Pairs of a label and [date, place].
     def moments(entity)
       case entity["type"]
       when "person" then { "Geboren" => [entity["born"], data[entity["born_in"]]], "Gestorben" => [entity["died"], data[entity["died_in"]]] }
-      when "event"  then { "Datum" => [entity["date"], nil] }
+      when "event"
+        dates = Array(entity["dates"]).reject { |date| date["cancelled"] || date["start"].to_s.match?(/\A\d{4}-\d\d-\d\d(T|\z)/) }
+        dates.map { |date| ["Datum", [date.values_at("start", "end").compact.join("/"), nil]] }
       else {}
       end.select { |_, parts| parts.any? }
     end

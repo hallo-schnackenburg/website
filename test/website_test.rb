@@ -118,13 +118,13 @@ class WebsiteTest < Minitest::Test
 
   def test_a_person_shows_the_dates_of_the_life_and_an_event_its_inexact_date
     person = { "id" => "a1", "type" => "person", "name" => "Anna", "born" => "1888~", "born_in" => "p1", "died" => "1963-07-14", "died_in" => "weg" }
-    event  = { "id" => "e1", "type" => "event", "name" => "Brand", "date" => "17XX" }
-    pages  = site([PLACE, person, person.merge("id" => "a2", "name" => "Berta", "born" => nil, "died" => nil, "died_in" => nil), event, event.merge("id" => "e2", "name" => "Fest", "date" => nil)])
+    event  = { "id" => "e1", "type" => "event", "name" => "Brand", "dates" => [{ "start" => "17XX" }, { "start" => "1939", "end" => "1945" }, { "start" => "2026-04-04T19:00" }, { "start" => "1950", "cancelled" => true }] }
+    pages  = site([PLACE, person, person.merge("id" => "a2", "name" => "Berta", "born" => nil, "died" => nil, "died_in" => nil), event, event.merge("id" => "e2", "name" => "Fest", "dates" => [{ "start" => "2026-04-04" }])])
     facts  = ->(path) { pages.fetch(path)[%r{<dl class="facts">.*?</dl>}m]&.gsub(/<[^>]+>/, " ")&.split&.join(" ") }
     assert_equal "Geboren um 1888, Schnackenburg Gestorben 14. Juli 1963", facts.("/verzeichnis/personen/anna-a1/index.html")
     assert_includes pages["/verzeichnis/personen/anna-a1/index.html"], '<a href="/verzeichnis/orte/schnackenburg-p1/">Schnackenburg</a>'
     assert_equal "Geboren Schnackenburg", facts.("/verzeichnis/personen/berta-a2/index.html")
-    assert_equal "Datum 18. Jahrhundert", facts.(pages.keys.find { |path| path.include?("/brand-") })
+    assert_equal "Datum 18. Jahrhundert Datum 1939–1945", facts.(pages.keys.find { |path| path.include?("/brand-") })
     assert_nil facts.(pages.keys.find { |path| path.include?("/fest-") })
   end
 
