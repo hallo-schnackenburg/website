@@ -1,5 +1,5 @@
-# A push to `main` of this repository puts the code live: the production site (data of database-production) and the dev site (data of database-dev),
-# both by the workflow `build` (build.yml). The data side is started by the data repositories, pull requests by preview.yml.
+# A push to `main` of this repository puts the code live: the production site (data of database-production) and the dev site (data of database-dev)
+# and the site of the end-to-end tests (data of database-test), all by the workflow `build` (build.yml). The data side is started by the data repositories, pull requests by preview.yml.
 
 name: deploy
 
@@ -22,5 +22,12 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       source: hallo-schnackenburg/database-dev
+      ref: main
+    secrets: inherit
+  # The site of the end-to-end tests (made-up data).
+  test-site:
+    uses: ./.github/workflows/build.yml
+    with:
+      source: hallo-schnackenburg/database-test
       ref: main
     secrets: inherit
