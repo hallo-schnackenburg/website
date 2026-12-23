@@ -31,23 +31,14 @@ on:
       ref:
         type: string
         default: main
-      branch:
-        description: Pages branch to deploy to instead of the one the data gives (a pull request of this repository)
-        type: string
-        default: ''
-      pull_request:
-        description: Number of the pull request of this repository to put the address of the preview on
-        type: string
-        default: ''
   schedule:
     - cron: '27 23 * * *'
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
-  group: build-${{ inputs.source || vars.SCHEDULE_SOURCE || 'hallo-schnackenburg/database-production' }}-${{ inputs.ref || 'main' }}-${{ inputs.branch }}
+  group: build-${{ inputs.source || vars.SCHEDULE_SOURCE || 'hallo-schnackenburg/database-production' }}-${{ inputs.ref || 'main' }}
   cancel-in-progress: true
 
 jobs:
@@ -86,7 +77,7 @@ jobs:
         env:
           BASE_URL: ${{ vars.BASE_URL || 'https://neu.schnackenburg.de' }}
           WEB_ANALYTICS_TOKEN: ${{ vars.WEB_ANALYTICS_TOKEN }}
-          PREVIEW: ${{ (inputs.branch != '' || (inputs.ref != '' && inputs.ref != 'main')) && 'yes' || '' }}
+          PREVIEW: ${{ inputs.ref != '' && inputs.ref != 'main' && 'yes' || '' }}
         run: |
           # Not for search engines: the test deployments (everything but the production data), and for now the production site too, as long as
           # the WordPress site at schnackenburg.de is the official one (this site is at neu.schnackenburg.de until it replaces it).
@@ -110,7 +101,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          BRANCH_OVERRIDE: ${{ inputs.branch }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::The secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing in this repository."
@@ -123,7 +113,6 @@ jobs:
           else
             branch="pr-${REF#pr/}-$env"
           fi
-          if [ -n "$BRANCH_OVERRIDE" ]; then branch="$BRANCH_OVERRIDE"; fi
           # A failed deployment must fail the step: without pipefail only `tee` counts. Only here: the greps below may find nothing.
           set -o pipefail
           npx --yes wrangler@4 pages deploy _site --project-name "schnackenburg-website-$env" --branch "$branch" --commit-dirty=true | tee "$RUNNER_TEMP/deploy.log"
@@ -159,18 +148,4 @@ jobs:
           list="repos/$SOURCE/issues/$number/comments"
           id=$(gh api "$list" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
           if [ -n "$id" ]; then gh api --method PATCH "repos/$SOURCE/issues/comments/$id" -f body="$body" > /dev/null
-          else gh api --method POST "$list" -f body="$body" > /dev/null; fi
-      # What a pull request of this repository gets: the address of its preview as a comment (the same one is updated at every push).
-      - name: Comment on the pull request of this repository
-        if: inputs.pull_request != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          URL: ${{ steps.deploy.outputs.url }}
-          NUMBER: ${{ inputs.pull_request }}
-        run: |
-          marker='<!-- preview-code-website -->'
-          body="$marker"$'\n'"Vorschau dieses Pull Requests: $URL"
-          list="repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments"
-          id=$(gh api "$list" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
-          if [ -n "$id" ]; then gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
           else gh api --method POST "$list" -f body="$body" > /dev/null; fi
