@@ -21,6 +21,9 @@ module Website
 
   ROOT = File.expand_path("..", __dir__)
 
+  # What an id looks like: one that leads nowhere is not taken for a name.
+  ID = /\A[0-9a-hjkmnp-tv-z]{26}\z/
+
   MONTHS = %w[Januar Februar März April Mai Juni Juli August September Oktober November Dezember].freeze
 
   # Entity types: URL segment, singular label, plural label, schema.org type.
@@ -241,7 +244,7 @@ module Website
       inline_alt = CGI.unescapeHTML(img[/alt="([^"]*)"/, 1].to_s)
       alt        = object["alt"] || inline_alt
       caption    = object["caption"]
-      credit     = object["credit"] || (inline_alt unless inline_alt.empty? || inline_alt == caption)
+      credit     = credit_of(object) || (inline_alt unless inline_alt.empty? || inline_alt == caption)
 
       parts = []
       parts << %(<figure class="figure">)
@@ -256,6 +259,12 @@ module Website
       parts.join
     end
 
+    # Who made the picture, by the entry or only by name.
+    def credit_of(object)
+      makers = Array(object["made_by"]).filter_map { |who| (entry = @data[who]) ? @data.label(entry) : (who unless who.match?(ID)) }
+      "Foto: #{makers.join(", ")}" if makers.any?
+    end
+
     # Two pictures in one paragraph (then and now): stacked, the second one revealed by a slider.
     def compare(first, second)
       before, after = [first, second].map { |img| @data[img[/src="object:([0-9a-z]+)"/, 1]] }
@@ -264,7 +273,7 @@ module Website
 
       years  = [before, after].map { |object| object["date"].to_s[/\A\d{4}/] }
       label  = years.all? ? "Vergleich #{years[0]} und #{years[1]}" : "Vergleich"
-      credit = [before, after].filter_map { |object| object["credit"] }.uniq
+      credit = [before, after].filter_map { |object| credit_of(object) }.uniq
 
       parts = []
       parts << %(<figure class="figure compare" style="--pos: 50%">)

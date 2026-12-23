@@ -49,6 +49,17 @@ class WebsiteTest < Minitest::Test
     assert_includes pages["/verzeichnis/orte/schnackenburg-p1/index.html"], "Die Elbe"
   end
 
+  def test_a_picture_says_who_made_it_by_the_entry_or_only_by_name
+    otto = { "id" => "o1", "type" => "person", "name" => "Otto Kiehn" }
+    picture = ->(id, by) { { "id" => id, "type" => "object", "kind" => "image", "title" => id, "made_by" => by, "files" => [{ "role" => "main", "path" => "files/#{id}.jpg" }] } }
+    show = ->(body) { site([FOLDER, CONTENT.merge("text" => { "body" => body }), PLACE, otto, picture["b1", ["o1"]], picture["b2", ["VSB", "01zzzzzzzzzzzzzzzzzzzzzzzz"]], picture["b3", []]])["/natur/die-elbe-c1/index.html"] }
+    assert_includes show["![](object:b1)"], %(<span class="credit">Foto: Otto Kiehn</span>)
+    assert_includes show["![](object:b2)"], %(<span class="credit">Foto: VSB</span>)
+    refute_includes show["![](object:b3)"], "Foto:"
+    both = show["![](object:b1)\n![](object:b2)"]
+    assert_includes both, %(Foto: Otto Kiehn</span><span class="credit">Foto: VSB)
+  end
+
   def test_an_entry_with_a_subtype_is_there_by_its_type
     Dir.mktmpdir do |dir|
       database(dir, [PLACE.merge("type" => "place:locality:city")])
